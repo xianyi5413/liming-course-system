@@ -1,0 +1,221 @@
+const {before, after, test} = require('node:test');
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+const {spawn, spawnSync} = require('node:child_process');
+const {DatabaseSync} = require('node:sqlite');
+const {launchBrowser, freePort} = require('./helpers/chrome_cdp');
+const TG = require('../src/domain/tuoguan');
+const root = path.resolve(__dirname, '..');
+let dir, env, port, server;
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-matrix-table-'));
+  port = await freePort();
+  env = {...process.env, DATA_DIR: dir, DB_PATH: path.join(dir, 'synthetic.sqlite'), PORT: String(port), HOST: '127.0.0.1', SESSION_COOKIE_SECURE: 'false'};
+  const init = spawnSync(process.execPath, ['src/server.js', '--init-db'], {cwd:root,env,encoding:'utf8',windowsHide:true});
+  assert.equal(init.status, 0, init.stderr);
+  const db = new DatabaseSync(env.DB_PATH), store = TG.createStore(db);
+  const write = (action, body) => store.mutate(action, {...body,request_id:crypto.randomUUID()}, '合成');
+  write('student', {name:'合成矩阵甲',grade:'初一',start_date:'2026-11-01'});
+  write('student', {name:'合成矩阵甲',grade:'初二',start_date:'2026-12-03'});
+  db.exec("UPDATE tg_periods SET default_status='不适用' WHERE student_id=2");
+  write('money', {student_id:1,date:'2026-11-30',kind:'充值',actual_amount:10000,gift_amount:2000,method:'微信'});
+  write('attendance', {date:'2026-12-01',rows:[{student_id:1,status:'不适用',version:0}]});
+  write('attendance', {date:'2026-12-02',rows:[{student_id:1,status:'出勤',version:0}]});
+  write('attendance', {date:'2026-12-04',rows:[{student_id:1,status:'出勤',version:0},{student_id:2,status:'请假',version:0}]});
+  db.exec(`UPDATE settings SET value='2026-12-01' WHERE key='month_key';
+    INSERT INTO students(name,grade,status) VALUES('合成费用学生','初一','在读');
+    INSERT INTO recharge_records(student_name,grade,cur_recharge,cur_gift,recharge_date,source,month_key) VALUES('合成费用学生','初一',100,20,'2026-12-01','manual','2026-12-01');`);
+  db.exec("INSERT INTO users(username,display_name,role,password_hash,readonly_override,permission_override_enabled) SELECT 'statement-students','合成档案专员','academic',password_hash,0,1 FROM users WHERE username='boss';INSERT INTO user_page_permissions(user_id,permission_key) SELECT id,'tgStudents' FROM users WHERE username='statement-students';");
+  db.close();
+  server=spawn(process.execPath,['src/server.js'],{cwd:root,env,windowsHide:true,stdio:'ignore'});
+  for(let i=0;i<160;i++){try{if((await fetch(`http://127.0.0.1:${port}/api/version`)).ok)return;}catch{}await new Promise(r=>setTimeout(r,50));}
+  throw Error('isolated server unavailable');
+});
+after(async()=>{if(server?.exitCode==null){const done=new Promise(r=>server.once('exit',r));server.kill();await done;}});
+async function page(t,view){
+  const browser=await launchBrowser(path.join(dir,'edge-'+view),{browser:'edge'});t.after(()=>browser.close());
+  const c=browser.session;await c.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});await c.send('Page.navigate',{url:`http://127.0.0.1:${port}/`});await c.login();
+  await c.evaluate(`(async()=>{setActiveView('${view}');activeMonth='2026-12-01';await load({refreshGlobal:false})})()`);
+  if(view.startsWith('tg'))await month(c,'2026-12');
+  return c;
+}
+async function month(c,value){await c.waitFor('Boolean(document.querySelector("#tg-month"))');await c.evaluate(`document.querySelector('#tg-month').value='${value}';document.querySelector('#tg-month').dispatchEvent(new Event('change'))`);await c.waitFor(`document.querySelector('[data-loaded-month]')?.dataset.loadedMonth==='${value}'`);}
+async function shot(c,name){if(!process.env.TEST_ARTIFACT_DIR)return;fs.mkdirSync(process.env.TEST_ARTIFACT_DIR,{recursive:true});fs.writeFileSync(path.join(process.env.TEST_ARTIFACT_DIR,name+'.png'),Buffer.from((await c.send('Page.captureScreenshot',{format:'png'})).data,'base64'));}
+
+test('Edge matrix weekday headers, semantic dashes and persistent row/column targets retain exact batch scope',async t=>{
+  const c=await page(t,'tgAttendance');
+  const headers=await c.evaluate(`[...document.querySelectorAll('.tg-matrix thead tr:nth-child(2) th[data-date]')].slice(0,3).map(e=>({date:e.dataset.date,lines:[...e.querySelector('.tg-date-heading').children].map(x=>x.textContent)}))`);
+  assert.deepEqual(headers,[{date:'2026-12-01',lines:['周二','12-01']},{date:'2026-12-02',lines:['周三','12-02']},{date:'2026-12-03',lines:['周四','12-03']}]);
+  assert.equal(await c.evaluate(`document.querySelector('.tg-cell-button[data-student="1"][data-date="2026-12-01"]').textContent`),'-');
+  assert.equal(await c.evaluate(`document.querySelector('.tg-cell-button[data-student="2"][data-date="2026-12-03"] .tg-status-dash').title`),'未保存的默认不适用');
+  assert.equal(await c.evaluate(`document.querySelector('tr[data-student="2"] td[data-date="2026-12-01"]').querySelector('button')===null`),true);
+  const targets=()=>c.evaluate(`[...document.querySelectorAll('.tg-batch-target')].map(e=>e.parentElement.dataset.student+':'+e.dataset.date).sort()`);
+  await c.click('.tg-select-student[data-id="1"]');
+  const rowTargets=await targets();assert.ok(rowTargets.length>20);
+  await c.click('.tg-select-date[data-date="2026-12-01"]');
+  assert.deepEqual(await targets(),['1:2026-12-01']);
+  await c.click('.tg-select-student[data-id="2"]');await c.click('.tg-select-date[data-date="2026-12-03"]');
+  assert.deepEqual(await targets(),['1:2026-12-01','1:2026-12-03','2:2026-12-03']);
+  await evaluate(c,()=>{document.querySelector('.tg-matrix').closest('.tg-scroll').scrollLeft=200});
+  const alignment=await evaluate(c,async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const m=document.querySelector('.tg-matrix');return [...m.tHead.rows[1].querySelectorAll('[data-date]')].map(h=>{const d=m.querySelector('tbody tr [data-date="'+h.dataset.date+'"]'),box=m.tHead.rows[0].querySelector('[data-date="'+h.dataset.date+'"]'),a=h.getBoundingClientRect(),b=d.getBoundingClientRect(),check=box.getBoundingClientRect();return {date:h.dataset.date,label:h.textContent,head:a.left,headRight:a.right,body:b.left,bodyRight:b.right,checkbox:check.left,checkboxRight:check.right}})});
+  assert.ok(alignment.every(p=>Math.abs(p.head-p.body)<1&&Math.abs(p.headRight-p.bodyRight)<1&&Math.abs(p.checkbox-p.body)<1&&Math.abs(p.checkboxRight-p.bodyRight)<1&&p.label.endsWith(p.date.slice(5))),JSON.stringify(alignment));
+  for(const theme of ['light','dark']){
+    await c.evaluate(`document.documentElement.dataset.theme='${theme}';document.querySelector('.tg-matrix').dispatchEvent(new PointerEvent('pointerleave'));document.activeElement.blur()`);
+    const g=await c.evaluate(`(()=>{const m=document.querySelector('.tg-matrix'),r=m.querySelector('tr[data-student="1"]'),h=m.tHead.rows[1].cells[4],td=r.cells[4],wrap=m.closest('.tg-scroll');wrap.scrollLeft=200;return {rows:m.querySelectorAll('.tg-selected-row').length,columns:m.querySelectorAll('thead .tg-selected-col').length,selection:m.querySelector('.tg-select-all').indeterminate,headerRows:m.tHead.rows.length,aligned:Math.abs(h.getBoundingClientRect().width-td.getBoundingClientRect().width)<1,frozen:getComputedStyle(r.cells[2]).position,highlight:getComputedStyle(td).boxShadow,first:getComputedStyle(r.cells[0]).backgroundColor,plain:getComputedStyle(m).getPropertyValue('--panel').trim()}})()`);
+    assert.equal(g.rows,2);assert.equal(g.columns,4);assert.equal(g.selection,true);assert.equal(g.headerRows,2);assert.equal(g.aligned,true);assert.equal(g.frozen,'sticky');assert.notEqual(g.highlight,'none');assert.notEqual(g.first,g.plain);
+    await shot(c,'matrix-selected-'+theme);
+  }
+  await c.click('.tg-select-date[data-date="2026-12-03"]');await c.click('.tg-select-date[data-date="2026-12-01"]');
+  assert.deepEqual(await targets(),[]);assert.equal(await c.evaluate('document.querySelector("#tg-batch-attendance").disabled'),true);
+  await c.click('.tg-select-all');assert.ok((await targets()).length>40);
+  await c.click('.tg-select-all');assert.deepEqual(await targets(),[]);
+  await c.click('.tg-select-date[data-date="2026-12-03"]');assert.deepEqual(await targets(),['1:2026-12-03','2:2026-12-03']);
+  await c.click('#tg-batch-attendance');await c.waitFor('Boolean(document.querySelector("[data-batch-preview]"))');
+  const choices=await c.evaluate(`[...document.querySelector('.tg-form select[name=status]').options].map(e=>e.value)`);assert.ok(choices.includes('不适用'));
+  await c.evaluate(`const x=document.querySelector('.tg-form select[name=status]');x.value='不适用';x.dispatchEvent(new Event('change'));document.querySelector('.tg-form').requestSubmit()`);
+  await c.waitFor('!document.querySelector("[data-batch-preview]")');assert.deepEqual(await targets(),[]);
+  const db=new DatabaseSync(env.DB_PATH,{readOnly:true});const records=db.prepare("SELECT status,fee FROM tg_attendance WHERE date='2026-12-03' ORDER BY student_id").all();assert.deepEqual(records.map(r=>[r.status,r.fee]),[['不适用',0],['不适用',0]]);db.close();
+  await c.click('.tg-cell-button[data-student="1"][data-date="2026-12-01"]');
+  assert.equal(await c.evaluate(`document.querySelector('.custom-select-menu.open [data-value="不适用"]').textContent.trim()`),'不适用');
+  await c.click('.custom-select-menu.open [data-value="放假"]');await c.waitFor(`document.querySelector('.tg-cell-button[data-student="1"][data-date="2026-12-01"]').textContent.includes('放假')`);
+  await month(c,'2027-01');assert.equal(await c.evaluate(`document.querySelector('th[data-date="2027-01-01"]')?.closest('thead').querySelector('.tg-date-heading small')?.textContent`),'周五');assert.deepEqual(await targets(),[]);
+  assert.deepEqual(c.exceptions,[]);assert.deepEqual(c.consoleErrors,[]);
+});
+
+test('Edge custody eight-column and student nine-column summaries preserve money pairs, filtering and empty structures',async t=>{
+  const c=await page(t,'tgSummary');
+  assert.equal(await c.evaluate(`(()=>{const t=document.querySelector('#tg-body table');return t.tHead.rows[0].cells.length===8&&t.querySelectorAll('col').length===8&&[...t.tBodies[0].rows].every(r=>r.cells.length===8)})()`),true);
+  const custody=await c.evaluate(`(async()=>{const s=(await request('/api/tuoguan/snapshot?view=tgSummary&month=2026-12')).summary.find(r=>r.id===1),cells=[...document.querySelector('tr[data-student="1"]').cells];return {actual:cells.slice(4).map(c=>c.textContent),expected:[['actual_consumption','gift_consumption'],['opening_actual','opening_gift'],['actual_recharge','gift_recharge'],['actual_balance','gift_balance']].map(([a,g])=>formatActualGift(s[a]/100,s[g]/100))}})()`);
+  assert.deepEqual(custody.actual,custody.expected);
+  await c.evaluate(`document.querySelector('#tg-query').value='不存在的合成学生';document.querySelector('#tg-query').dispatchEvent(new Event('input'))`);await c.waitFor(`document.querySelector('#tg-body td.empty')?.colSpan===8`);
+  await c.evaluate(`(async()=>{setActiveView('summary');activeMonth='2026-12-01';await load({refreshGlobal:false})})()`);
+  assert.equal(await c.evaluate(`(()=>{const t=document.querySelector('.student-summary-table');return t.tHead.rows[0].cells.length===9&&t.querySelectorAll('col').length===9&&t.tBodies[0].rows[0].cells.length===9})()`),true);
+  const ordinary=await c.evaluate(`(()=>{const row=summaryRows()[0],cells=[...document.querySelector('.summary-master-row').cells];return {actual:cells.slice(5).map(c=>c.textContent),expected:[['prev_actual','prev_gift'],['cur_recharge','cur_gift'],['actual_consumption','gift_consumption'],['actual_balance','gift_balance']].map(([a,g])=>formatActualGift(row[a],row[g]))}})()`);assert.deepEqual(ordinary.actual,ordinary.expected);
+  await c.evaluate(`window.realSummaryRows=summaryRows;summaryRows=()=>[{...realSummaryRows()[0],prev_actual:-123456789.12,prev_gift:22.88}];renderSummary();wireEvents()`);
+  for(const width of [1440,390])for(const theme of ['light','dark']){
+    await c.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===390});await c.evaluate(`document.documentElement.dataset.theme='${theme}'`);
+    const pair=await c.evaluate(`(()=>{const e=document.querySelector('.summary-master-row td:nth-child(6)'),s=e.querySelectorAll('.money-pair>span');return {text:e.textContent,red:s[0].classList.contains('negative-text'),giftRed:s[1].classList.contains('negative-text'),negativeColor:getComputedStyle(s[0]).color,giftColor:getComputedStyle(s[1]).color,align:getComputedStyle(e).textAlign}})()`);
+    assert.equal(pair.text,'-¥123,456,789.12/¥22.88');assert.equal(pair.red,true);assert.equal(pair.giftRed,false);assert.notEqual(pair.negativeColor,pair.giftColor);assert.equal(pair.align,'right');await shot(c,`summary-${width}-${theme}`);
+  }
+  await c.evaluate('summaryRows=()=>[];renderSummary()');assert.equal(await c.evaluate('document.querySelector(".student-summary-table td.empty").colSpan'),9);
+  await c.evaluate('summaryRows=realSummaryRows');assert.deepEqual(c.exceptions,[]);assert.deepEqual(c.consoleErrors,[]);
+});
+
+const evaluate=(c,fn)=>c.evaluate('('+fn.toString()+')()');
+const detailReady=c=>c.waitFor('document.querySelector(".tg-detail-content")?.dataset.loading==="false"');
+test('Edge statement ranges keep calendar navigation local, cache full history and reject stale or failed reports',async t=>{
+  const c=await page(t,'tgSummary');
+  await evaluate(c,()=>{
+    window.originalFetch=window.fetch;window.statementCalls=[];
+    window.fetch=async(...args)=>{
+      const url=String(args[0]);if(/student-(statement|history|detail)/.test(url))statementCalls.push(url);
+      if(url.includes('student-statement')&&window.failStatement){failStatement=false;return new Response(JSON.stringify({error:'合成加载失败'}),{status:500,headers:{'Content-Type':'application/json'}});}
+      const response=await originalFetch(...args);
+      if(url.includes('student-statement')&&window.holdStatement){holdStatement=false;return new Promise(resolve=>{window.releaseStatement=()=>{resolve(response);delete window.releaseStatement;};});}
+      return response;
+    };
+  });
+  await c.click('#tg-body tr[data-student="1"]');await detailReady(c);
+  assert.equal(await evaluate(c,()=>document.querySelector('[data-detail-mode="all"]').classList.contains('active')),true);
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-detail-content').dataset.rangeStart),'2026-11-01');
+  assert.equal(await evaluate(c,()=>document.querySelectorAll('.tg-detail-content .metric').length),5);
+  await c.evaluate("TuoguanUI.applyStatementRange('2026-11-01','2026-12-03')");
+  const state=()=>({scope:document.querySelector('.tg-statement-scope').textContent,metrics:[...document.querySelectorAll('.tg-detail-content .metric-value')].map(e=>e.textContent),records:document.querySelector('.tg-history-body').textContent,calls:statementCalls.length});
+  const before=await evaluate(c,state);
+  await c.click('[data-detail-step="-1"]');assert.equal(await evaluate(c,()=>document.querySelector('.tg-detail-content').dataset.month),'2026-11');
+  assert.deepEqual(await evaluate(c,state),before);
+  await c.click('[data-detail-step="1"]');await c.evaluate("TuoguanUI.applyStatementRange('2026-12-01','2026-12-03')");
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-history-body').textContent),'暂无充值记录');
+  await c.click('.tg-history-toggle');await c.waitFor('document.querySelector(".tg-history h3").textContent==="历史充值记录"');
+  assert.match(await evaluate(c,()=>document.querySelector('.tg-history-body').textContent),/2026-11-30/);
+  await c.click('.tg-history-toggle');await c.click('.tg-history-toggle');
+  assert.equal(await evaluate(c,()=>statementCalls.filter(url=>url.includes('student-history')).length),1);
+  await c.click('.tg-history-toggle');
+  await c.evaluate("window.holdStatement=true;void TuoguanUI.applyStatementRange('2026-11-01','2026-11-30')");await c.waitFor('Boolean(window.releaseStatement)');
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-statement-copy').disabled),true);
+  await c.evaluate("TuoguanUI.applyStatementRange('2026-12-01','2026-12-03')");await c.evaluate('releaseStatement()');
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-detail-content').dataset.rangeStart),'2026-12-01');
+  await c.evaluate("window.failStatement=true;TuoguanUI.applyStatementRange('2026-11-01','2026-11-30')");
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-statement-copy').disabled),true);
+  assert.match(await evaluate(c,()=>document.querySelector('.tg-detail-error').textContent),/合成加载失败/);
+  await c.evaluate("TuoguanUI.applyStatementRange('2026-12-01','2026-12-03')");
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-statement-copy').disabled),false);
+  for(const width of [1440,390])for(const theme of ['light','dark']){
+    await c.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width===390});
+    await c.evaluate('document.documentElement.dataset.theme='+JSON.stringify(theme));
+    const geometry=await evaluate(c,()=>{const p=document.querySelector('.tg-student-detail-panel'),d=document.querySelector('.tg-detail-calendar');return {panel:p.getBoundingClientRect().width,viewport:innerWidth,rows:getComputedStyle(d).gridTemplateRows.split(' ').length,overflow:getComputedStyle(p).overflowY}});
+    assert.ok(geometry.panel<=geometry.viewport);assert.equal(geometry.rows,5);assert.ok(['auto','scroll'].includes(geometry.overflow));
+    await shot(c,'statement-range-'+width+'-'+theme);
+  }
+  await c.evaluate("window.holdStatement=true;void TuoguanUI.applyStatementRange('2026-11-01','2026-11-30')");await c.waitFor('Boolean(window.releaseStatement)');await c.click('.tg-student-detail-panel .dialog-close');
+  await c.click('#tg-body tr[data-student="2"]');await detailReady(c);await c.evaluate('releaseStatement()');
+  assert.match(await evaluate(c,()=>document.querySelector('.tg-detail-student').textContent),/初二/);
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-detail-content').dataset.rangeStart),'2026-12-03');
+  assert.deepEqual(c.exceptions,[]);
+});
+
+test('Edge students-only account retains month detail and history without receiving fee statement access',async t=>{
+  const browser=await launchBrowser(path.join(dir,'edge-students-only'),{browser:'edge'});t.after(()=>browser.close());const c=browser.session;
+  await c.send('Page.navigate',{url:'http://127.0.0.1:'+port+'/'});await c.waitFor('Boolean(document.querySelector(".login-panel"))');
+  await evaluate(c,()=>{today=()=>'2026-12-03';document.querySelector('.login-username').value='statement-students';document.querySelector('.login-password').value='123456';document.querySelector('.login-submit').click()});
+  await c.waitFor('auth.user?.username==="statement-students"&&!document.querySelector(".login-panel")');
+  await evaluate(c,async()=>{setActiveView('tgStudents');await load({refreshGlobal:false})});
+  await c.waitFor('Boolean(document.querySelector(".tg-student-row"))');
+  await c.click('#tg-body tr[data-student="1"]');await c.waitFor('document.querySelector(".tg-history-body")?.textContent.includes("2026-11-30")');
+  const detail=await evaluate(c,()=>({cards:document.querySelectorAll('.tg-detail-content .metric').length,copy:Boolean(document.querySelector('.tg-statement-copy')),edit:Boolean(document.querySelector('.tg-detail-edit')),calendar:Boolean(document.querySelector('.tg-detail-calendar')),record:document.querySelector('.tg-history-body').textContent,canSummary:canView('tgSummary')}));
+  assert.equal(detail.cards,0);assert.equal(detail.copy,false);assert.equal(detail.edit,true);assert.equal(detail.calendar,true);assert.equal(detail.canSummary,false);assert.match(detail.record,/¥100\.00\/¥20\.00/);
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-calendar-day[data-date="2026-12-04"]').dataset.status),'出勤');
+  await c.click('.tg-student-detail-panel .dialog-close');await c.click('#tg-body tr[data-student="2"]');await detailReady(c);
+  assert.equal(await evaluate(c,()=>document.querySelector('.tg-calendar-day[data-date="2026-12-04"]').dataset.status),'请假');
+  await c.click('.tg-student-detail-panel .dialog-close');await c.click('#tg-body tr[data-student="1"]');await c.waitFor('document.querySelector(".tg-history-body")?.textContent.includes("2026-11-30")');
+  const previous=await evaluate(c,()=>offsetMonth(document.querySelector('.tg-detail-content').dataset.month+'-01',-1).slice(0,7));
+  await c.click('[data-detail-step="-1"]');await c.waitFor('document.querySelector(".tg-detail-content").dataset.month==='+JSON.stringify(previous));
+  assert.match(await evaluate(c,()=>document.querySelector('.tg-history-body').textContent),/2026-11-30/);
+  assert.equal(await evaluate(c,()=>fetch('/api/tuoguan/student-statement?student_id=1&mode=all').then(r=>r.status)),403);assert.deepEqual(c.exceptions,[]);
+});
+
+test('Edge statement PNG paginates complete records and calendars, keeps snapshots immutable and supports clipboard fallback',async t=>{
+  const c=await page(t,'tgSummary');
+  const rendering=await evaluate(c,async()=>{
+    window.pngReport=await request('/api/tuoguan/student-statement?student_id=1&mode=range&start=2026-11-01&end=2026-12-03');
+    pngReport.student.notes='内部学生备注不应导出';
+    pngReport.records=Array.from({length:55},(_,i)=>({id:i+1,date:'2026-11-'+String(30-(i%30)).padStart(2,'0'),kind:i%2?'退款':'充值',actual_amount:i%2?-123:12345,gift_amount:i%2?-23:2345,method:'合成方式'+String(i+1).padStart(2,'0'),notes:'内部资金备注不应导出'})).sort((a,b)=>a.date.localeCompare(b.date));
+    pngReport.months=Array.from({length:12},(_,i)=>'2026-'+String(i+1).padStart(2,'0'));pngReport.range.start='2026-01-01';pngReport.range.end='2026-12-31';pngReport.summary.opening_actual=-12345678912;pngReport.summary.opening_gift=2288;pngReport.summary.fee=-9876;pngReport.summary.refund=146;pngReport.summary.actual_refund=123;pngReport.summary.gift_refund=23;
+    window.drawnText=[];window.originalFillText=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,...rest){drawnText.push({text:String(text),color:this.fillStyle});return originalFillText.call(this,text,...rest)};
+    const before=JSON.stringify(pngReport),plan=TuoguanStatement.pages(pngReport),canvases=TuoguanStatement.canvases(pngReport);
+    const result={pages:plan.length,records:plan.flatMap(p=>p.blocks.filter(b=>b.type==='funds').flatMap(b=>b.rows.map(r=>r.method))),months:plan.flatMap(p=>p.blocks.filter(b=>b.type==='month').map(b=>b.month)),expected:pngReport.records.map(r=>r.method),size:canvases.map(c=>[c.width,c.height]),immutable:JSON.stringify(pngReport)===before,text:drawnText.map(x=>x.text),negative:drawnText.find(x=>x.text.startsWith('-¥123,456,789.12')),gift:drawnText.find(x=>x.text==='¥22.88'),negativeFee:drawnText.find(x=>x.text==='-¥98.76'),refund:drawnText.find(x=>x.text==='¥1.23')};
+    window.pngData=canvases[0].toDataURL();window.pngCalendarData=canvases[plan.findIndex(p=>p.blocks.some(b=>b.type==='month'))].toDataURL();TuoguanStatement.preview(pngReport);window.previewFirst=document.querySelector('.tg-statement-preview img').src;pngReport.student.name='之后修改不应进入已打开图片';pngReport.records[0].method='之后修改';return result;
+  });
+  assert.ok(rendering.pages>2);assert.deepEqual(rendering.records,rendering.expected);
+  assert.deepEqual(rendering.months,['2026-01','2026-02','2026-03','2026-04','2026-05','2026-06','2026-07','2026-08','2026-09','2026-10','2026-11','2026-12']);assert.equal(rendering.immutable,true);
+  assert.ok(rendering.size.every(([w,h])=>w===1160&&h<=2600));assert.ok(rendering.text.some(s=>s.includes('合成矩阵甲')));assert.ok(rendering.text.some(s=>s.includes('2026-01-01 至 2026-12-31')));
+  assert.ok(rendering.text.includes('合成方式55'));assert.ok(rendering.text.includes('退款'));assert.ok(rendering.text.includes('-'));assert.ok(!rendering.text.some(s=>s.includes('内部')));assert.notEqual(rendering.negative.color,rendering.gift.color);
+  assert.ok(rendering.text.includes('期间实际/赠送退款'));assert.ok(rendering.text.includes('¥0.23'));assert.equal(rendering.negativeFee.color,rendering.negative.color);assert.equal(rendering.refund.color,rendering.gift.color);
+  if(process.env.TEST_ARTIFACT_DIR){fs.mkdirSync(process.env.TEST_ARTIFACT_DIR,{recursive:true});for(const [name,key] of [['statement-long-page-1','pngData'],['statement-long-calendar','pngCalendarData']])fs.writeFileSync(path.join(process.env.TEST_ARTIFACT_DIR,name+'.png'),Buffer.from((await c.evaluate(key)).split(',')[1],'base64'));}
+  await c.click('[data-shot-next]');assert.match(await evaluate(c,()=>document.querySelector('.tg-statement-page-label').textContent),/^第 2 \/ /);
+  assert.equal(await evaluate(c,()=>drawnText.some(x=>x.text.includes('之后修改'))),false);
+  await c.click('[data-shot-prev]');
+  // Generated timestamps can tick between pages; verify immutable content rather than byte identity.
+  assert.equal(await evaluate(c,()=>drawnText.some(x=>x.text.includes('之后修改'))),false);
+  await c.send('Browser.grantPermissions',{origin:'http://127.0.0.1:'+port,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});await c.send('Page.bringToFront');
+  await c.click('.tg-statement-preview-copy');await c.waitFor('!document.querySelector(".tg-statement-preview-copy").disabled');
+  const clipboard=await evaluate(c,async()=>{const items=await navigator.clipboard.read(),item=items.find(i=>i.types.includes('image/png')),blob=item?await item.getType('image/png'):null;return {type:blob?.type,size:blob?.size}});
+  assert.equal(clipboard.type,'image/png');assert.ok(clipboard.size>1000);
+  await evaluate(c,()=>{
+    window.copiedImages=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async(items)=>{copiedImages.push(await items[0].getType('image/png'));}}});
+    window.downloadNames=[];window.originalAnchorClick=HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click=function(){if(this.download){downloadNames.push(this.download);return;}return originalAnchorClick.call(this);};
+    window.alertMessages=[];window.alert=message=>alertMessages.push(message);
+  });
+  await c.click('.tg-statement-preview-copy');await c.waitFor('copiedImages.length===1&&!document.querySelector(".tg-statement-preview-copy").disabled');
+  assert.equal(await c.evaluate('copiedImages[0].type'),'image/png');assert.equal(await c.evaluate('copiedImages[0].size>1000'),true);
+  await evaluate(c,()=>{navigator.clipboard.write=async()=>{throw Error('合成剪贴板权限不足')}});
+  await c.click('.tg-statement-preview-copy');await c.waitFor('downloadNames.length===1&&!document.querySelector(".tg-statement-preview-copy").disabled');
+  assert.equal(await c.evaluate('alertMessages.length'),1);assert.match(await c.evaluate('downloadNames[0]'),/合成矩阵甲_2026-01-01_2026-12-31_托管账单_1\.png$/);
+  await c.click('[data-shot-download]');await c.waitFor('downloadNames.length===2');
+  for(const zone of ['Asia/Shanghai','America/Los_Angeles','Pacific/Kiritimati']){
+    await c.send('Emulation.setTimezoneOverride',{timezoneId:zone});
+    assert.deepEqual(await evaluate(c,()=>['2026-12-01','2027-01-01','2024-02-29'].map(weekdayCn)),['周二','周五','周四']);
+  }
+  assert.deepEqual(c.exceptions,[]);assert.deepEqual(c.consoleErrors,[]);
+});

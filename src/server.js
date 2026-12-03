@@ -57,7 +57,7 @@ const publicDir = path.join(rootDir, "public");
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(rootDir, "data"));
 const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "liming-local.sqlite"));
 const port = Number(process.env.PORT || 5177);
-const APP_VERSION = process.env.APP_VERSION || "20261120-finance-metrics";
+const APP_VERSION = process.env.APP_VERSION || "20261203-range-statement";
 function gitInfo(...args) {
   try { return execFileSync('git', args, { cwd: rootDir, encoding:'utf8', windowsHide:true, timeout:2000, stdio:['ignore','pipe','ignore'] }).trim(); }
   catch { return ''; }
@@ -12253,8 +12253,12 @@ async function handleApi(req, res, url) {
     const required = ({attendance:'tgAttendance','batch-attendance':'tgAttendance','add-dates':'tgAttendance','remove-dates':'tgAttendance','create-member':'tgAttendance','join-month':'tgAttendance',participants:'tgAttendance',student:'tgStudents',period:'tgStudents','remove-students':has('tgAttendance')?'tgAttendance':'tgStudents',money:'tgLedger','money-edit':'tgLedger','money-delete':'tgLedger',rule:'tgSettings',calendar:'tgSettings'})[action];
     const transfer=['transfer-export','transfer-preview','transfer-confirm','preview','import'].includes(action);
     if ((required && !has(required)) || (transfer && !require('../public/tuoguan_config').management.every(has))) return sendError(res,403,'无此托管操作权限');
-    if (!required && !transfer && !['snapshot','student-history','student-detail'].includes(action)) return sendError(res,404,'不支持的托管操作');
+    if (!required && !transfer && !['snapshot','student-history','student-detail','student-statement'].includes(action)) return sendError(res,404,'不支持的托管操作');
     try {
+      if(req.method==='GET' && action==='student-statement') {
+        if(!has('tgSummary')) return sendError(res,403,'无托管账单查看权限');
+        return sendJson(res,tuoguanStore.studentStatement(Number(url.searchParams.get('student_id')),{mode:url.searchParams.get('mode') || 'all',start:url.searchParams.get('start') || '',end:url.searchParams.get('end') || ''}));
+      }
       if(req.method==='GET' && action==='participants') return sendJson(res,tuoguanStore.participationSnapshot(url.searchParams.get('month')));
       if(req.method==='GET' && action==='student-detail') {
         const summary=url.searchParams.get('summary')==='1';

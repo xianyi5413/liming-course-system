@@ -52,11 +52,13 @@ function describe(db, action, audits) {
           ["年级", "grade"],
           ["状态", "status"],
           ["备注", "notes"],
+          ["托管首日（档案日期修正）", "first_date_override"],
+          ["上次在托（档案日期修正）", "last_date_override"],
         ]
           .filter(([, key]) => p.before[key] !== p.after[key])
           .map(
             ([label, key]) =>
-              `${label}：${p.before[key] || "空"} → ${p.after[key] || "空"}`,
+              `${label}：${p.before[key] || (key.endsWith('_override') ? "自动考勤日期" : "空")} → ${p.after[key] || (key.endsWith('_override') ? "恢复自动考勤日期" : "空")}`,
           )
       : [
           "新建，" +

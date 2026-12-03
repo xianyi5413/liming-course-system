@@ -2395,6 +2395,7 @@ async function clearDateRangePickerValue(wrapper) {
 
 async function applyDateRangeToScope(scope, start, end) {
   if (scope === "tuoguan-ledger") { await TuoguanUI.applyRange(start, end); return; }
+  if (scope === "tuoguan-statement") { await TuoguanUI.applyStatementRange(start, end); return; }
   if (await SalaryUI.applyRange(scope, start, end)) return;
   if (scope === "lesson") {
     focusedLessonIds = [];
@@ -2965,9 +2966,9 @@ function queueTeacherSalaryRuleCandidateSync() {
 
 function weekdayCn(value) {
   if (!value) return "";
-  const date = new Date(`${value}T00:00:00`);
+  const date = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return "";
-  return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()];
+  return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getUTCDay()];
 }
 
 function monthLabel() {
@@ -8609,9 +8610,9 @@ function renderSummary() {
       ${renderSummaryCards(totals)}
       <div class="table-wrap smooth-table-wrap student-summary-scroll">
         <table class="student-summary-table uniform-table nowrap-table">
-          <colgroup>${rowIndexColumn()}${Array(12).fill("<col>").join("")}</colgroup>
+          <colgroup>${rowIndexColumn()}${Array(8).fill("<col>").join("")}</colgroup>
           <thead>
-            <tr>${rowIndexHeader()}<th>学生姓名</th><th>年级</th><th>上课次数</th><th>课程总费用</th><th>上月实际结转</th><th>上月赠送结转</th><th>本月实际充值</th><th>本月赠送充值</th><th>本月实际消费</th><th>本月赠送消费</th><th>本月实际余额</th><th>本月赠送余额</th></tr>
+            <tr>${rowIndexHeader()}<th>学生姓名</th><th>年级</th><th>上课次数</th><th>课程总费用</th><th>上月实际/赠送结转</th><th>本月实际/赠送充值</th><th>本月实际/赠送消费</th><th>本月实际/赠送余额</th></tr>
           </thead>
           <tbody>
             ${visibleRows.map((row, index) => `
@@ -8620,16 +8621,9 @@ function renderSummary() {
                   <td class="text-cell grade-cell">${renderGradeBadge(row.grade)}</td>
                   <td class="text-cell">${Math.round(numberValue(row.lesson_count))}</td>
                   <td class="text-cell right">${formatMoney(row.total_fee)}</td>
-                  <td class="text-cell right ${numberValue(row.prev_actual) < 0 ? "negative" : ""}">${formatMoney(row.prev_actual)}</td>
-                  <td class="text-cell right ${numberValue(row.prev_gift) < 0 ? "negative" : ""}">${formatMoney(row.prev_gift)}</td>
-                  <td class="text-cell right ${numberValue(row.cur_recharge) < 0 ? "negative" : ""}">${formatMoney(row.cur_recharge)}</td>
-                  <td class="text-cell right ${numberValue(row.cur_gift) < 0 ? "negative" : ""}">${formatMoney(row.cur_gift)}</td>
-                  <td class="text-cell right">${formatMoney(row.actual_consumption)}</td>
-                  <td class="text-cell right">${formatMoney(row.gift_consumption)}</td>
-                  <td class="text-cell right ${numberValue(row.actual_balance) < 0 ? "negative" : ""}">${formatMoney(row.actual_balance)}</td>
-                  <td class="text-cell right ${numberValue(row.gift_balance) < 0 ? "negative" : ""}">${formatMoney(row.gift_balance)}</td>
+                  ${[['prev_actual','prev_gift'],['cur_recharge','cur_gift'],['actual_consumption','gift_consumption'],['actual_balance','gift_balance']].map(([actual,gift]) => `<td class="text-cell right"><span class="money-pair">${actualGiftMarkup(row[actual],row[gift])}</span></td>`).join('')}
                 </tr>
-              `).join("") || `<tr><td colspan="13" class="empty">暂无学生费用汇总</td></tr>`}
+              `).join("") || `<tr><td colspan="9" class="empty">暂无学生费用汇总</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -9539,9 +9533,9 @@ function shotRoundRect(ctx, x, y, width, height, radius = 12) {
   ctx.closePath();
 }
 
-function setupShotCanvas(width, height, colors) {
+function setupShotCanvas(width, height, colors, pixelRatio = window.devicePixelRatio || 1) {
   const canvas = document.createElement("canvas");
-  const ratio = Math.max(1, window.devicePixelRatio || 1);
+  const ratio = Math.max(1, pixelRatio);
   canvas.width = width * ratio;
   canvas.height = height * ratio;
   canvas.style.width = `${width}px`;
@@ -9728,7 +9722,12 @@ function drawShotTable(ctx, colors, columns, rows, x, y, widths, options = {}) {
       ctx.fillStyle = column.negative?.(row) ? "#b42318" : colors.title;
       ctx.textAlign = align;
       const textX = align === "right" ? cursor + widths[index] - 8 : align === "left" ? cursor + 8 : cursor + widths[index] / 2;
-      shotText(ctx, value, textX, top + rowHeight / 2, widths[index] - 16, { align });
+      if (column.parts) {
+        const parts=column.parts(row), measured=parts.reduce((sum,part)=>sum+ctx.measureText(part.value).width,0), scale=Math.min(1,(widths[index]-16)/Math.max(1,measured));
+        ctx.save();ctx.translate(cursor+widths[index]/2,top+rowHeight/2);ctx.scale(scale,1);ctx.textAlign='left';let left=-measured/2;
+        for(const part of parts){ctx.fillStyle=part.negative?'#b42318':colors.title;ctx.fillText(part.value,left,0);left+=ctx.measureText(part.value).width;}ctx.restore();
+      } else if (options.fullText) ctx.fillText(value,textX,top+rowHeight/2,widths[index]-16);
+      else shotText(ctx, value, textX, top + rowHeight / 2, widths[index] - 16, { align });
       cursor += widths[index];
     });
   });

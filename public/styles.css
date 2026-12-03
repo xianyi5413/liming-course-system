@@ -14321,10 +14321,16 @@ table.adaptive-table td.single-line-note,
 .tg-matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--table-head); }
 .tg-matrix thead :is(th:first-child,th:nth-child(2),th:nth-child(3),th:nth-child(4)) { z-index: 4; background: var(--table-head); }
 /* Keep delegated pointer/focus location consistent across sticky cells and touch. */
-.tg-table.tg-matrix tbody tr:not(.tg-locate-row) > td:not(.tg-locate-col) { background: var(--panel); }
+.tg-table.tg-matrix tbody tr:not(.tg-locate-row):not(.tg-selected-row) > td:not(.tg-locate-col):not(.tg-selected-col) { background: var(--panel); }
+.tg-table.tg-matrix tr.tg-selected-row > td,
+.tg-table.tg-matrix :is(td,th).tg-selected-col { background: color-mix(in srgb, var(--brand-border) 16%, var(--panel)); }
 .tg-table.tg-matrix tr.tg-locate-row > td,
 .tg-table.tg-matrix :is(td,th).tg-locate-col { background: var(--surface-hover); }
 .tg-table.tg-matrix td.tg-locate-cell { background: color-mix(in srgb, var(--surface-hover) 82%, var(--brand-border)); box-shadow: inset 0 0 0 1px var(--brand-border); }
+.tg-table.tg-matrix td.tg-batch-target { background: color-mix(in srgb, var(--brand-border) 30%, var(--panel)); box-shadow: inset 0 0 0 2px var(--brand-border); }
+.tg-date-heading { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.2; }
+.tg-date-heading small { font-size: var(--text-caption); font-weight: 500; }
+.tg-status-dash { display: inline-block; min-width: 1em; text-align: center; color: var(--muted); background: transparent; }
 .tg-profile-link { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .tg-fee-row, .tg-student-row { cursor: pointer; }
 :is(.tg-fee-row,.tg-student-row):is(:hover,:focus-visible) td { background: var(--table-head); }
@@ -14345,6 +14351,15 @@ table.adaptive-table td.single-line-note,
 .tg-student-detail-panel .tg-history .band { margin: 0; }
 .tg-student-detail-panel .tg-actions { margin: 0; justify-content: flex-start; }
 .tg-student-detail-panel .tg-history { min-width: 0; }
+.tg-statement-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tg-statement-controls .segmented { display: flex; gap: 4px; }
+.tg-statement-controls .active { background: var(--brand-soft); color: var(--brand); }
+.tg-statement-range { flex: 1 1 260px; min-width: 0; }
+.tg-statement-range .date-range-picker { width: 100%; }
+.tg-statement-range .date-range-trigger { width: 100%; min-width: 0; }
+.tg-calendar-outside { opacity: .45; }
+.tg-statement-preview img { display: block; width: 100%; height: auto; }
+.tg-statement-preview .tg-actions { position: sticky; top: 0; padding: 6px 0; background: var(--panel); z-index: 1; }
 .tg-student-detail-panel .tg-detail-calendar { grid-auto-rows: 54px; gap: 4px; }
 .tg-student-detail-panel .tg-calendar-day { min-height: 0; padding: 4px 2px; gap: 2px; justify-content: center; }
 .tg-student-detail-panel .tg-detail-month { position: relative; margin: 0; }
@@ -14359,7 +14374,7 @@ table.adaptive-table td.single-line-note,
 .tg-student-detail-panel .metric { min-height: 0; padding: 7px 9px; }
 .tg-student-detail-panel .metric-value { margin-top: 3px; font-size: 18px; overflow-wrap: anywhere; }
 .tg-student-detail-panel .metric-label { white-space: normal; }
-@media (min-width: 760px) { .tg-student-detail-panel .tg-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media (min-width: 760px) { .tg-student-detail-panel .tg-metrics { grid-template-columns: repeat(5,minmax(0,1fr)); } }
 .tg-manage-students-panel { width: min(760px,100%); }
 .tg-student-groups { display: grid; gap: var(--space-3); }
 .tg-student-group { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }

@@ -171,195 +171,96 @@ window.TuoguanUI = (() => {
     );
   }
   function studentDetail(id, { showSummary = true } = {}) {
-    const host = root,
-      owner = auth.user?.id,
-      student = data.students.find((s) => s.id === id);
+    const host = root, owner = auth.user?.id, student = data.students.find(s => s.id === id);
     if (!student) return;
     activeDetail?.close();
-    let month = day.slice(0, 7),
-      sequence = 0,
-      controller;
-    const fields = [
-      ["本月托管消费", "fee"],
-      ["本月实际/赠送", "actual_consumption", "gift_consumption"],
-      ["本月实际/赠送充值", "actual_recharge", "gift_recharge"],
-      ["月末实际/赠送余额", "actual_balance", "gift_balance"],
-    ];
-    const initial = showSummary ? data.summary?.find((r) => r.id === id) : null;
+    let month = day.slice(0, 7), sequence = 0, controller, report = null, historyRecords = [], historyLoaded = false, fullHistory = false;
     const historyController = new AbortController();
-    const dialog = CourseDetails.dialog(
-      student.name + " · 托管详情",
-      '<div class="tg-detail-content"></div>',
-      {
-        onClose: () => {
-          sequence++;
-          controller?.abort();
-          historyController.abort();
-          if (activeDetail === dialog) activeDetail = null;
-        },
-      },
-    );
+    const fields = [
+      ['期初实际/赠送余额', 'opening_actual', 'opening_gift'],
+      ['期间托管消费', 'fee'],
+      ['期间实际/赠送消费', 'actual_consumption', 'gift_consumption'],
+      ['期间实际/赠送充值', 'actual_recharge', 'gift_recharge'],
+      ['结束日期实际/赠送余额', 'actual_balance', 'gift_balance'],
+    ];
+    const dialog = CourseDetails.dialog(student.name + ' · 托管详情', '<div class="tg-detail-content"></div>', {
+      onClose: () => { sequence++; controller?.abort(); historyController.abort(); if (activeDetail === dialog) activeDetail = null; },
+    });
     activeDetail = dialog;
-    const panel = dialog.element.querySelector(".modal-panel");
-    panel.classList.add("tg-student-detail-panel");
-    const content = dialog.element.querySelector(".tg-detail-content");
-    // Keep the shell, cards and navigation alive throughout all month requests.
-    content.innerHTML =
-      '<div class="tg-actions">' +
-      renderStudentBadge(student, { grade: initial?.grade || student.grade }) +
-      renderGradeBadge(initial?.grade || student.grade) +
-      "</div>" +
-      (showSummary
-        ? metrics(fields.map(([label]) => [label, "—"])) +
-          '<div class="tg-detail-notes muted-tip"><div></div><div></div></div>'
-        : "") +
+    const panel = dialog.element.querySelector('.modal-panel'), content = dialog.element.querySelector('.tg-detail-content');
+    panel.classList.add('tg-student-detail-panel');
+    content.innerHTML = '<div class="tg-actions tg-detail-student">' + renderStudentBadge(student) + renderGradeBadge(student.grade) +
+      (canView('tgStudents') && !isReadonlyUser() ? '<button class="btn tg-detail-edit">编辑档案</button>' : '') + '</div>' +
+      (showSummary ? '<div class="tg-statement-controls"><div class="segmented"><button class="btn active" data-detail-mode="all">所有</button><button class="btn" data-detail-mode="range">指定日期</button></div><span class="tg-statement-range">' + dateRangePickerControl({scope:'tuoguan-statement',disabled:true}) + '</span><button class="btn primary tg-statement-copy" disabled>复制图片</button></div><div class="tg-statement-scope muted-tip"></div>' + metrics(fields.map(([label])=>[label,'—'])) + '<div class="tg-detail-notes muted-tip"></div>' : '') +
       '<div class="tg-detail-month"><button class="date-range-nav" data-detail-step="-1" aria-label="上个月">‹</button><strong></strong><button class="date-range-nav" data-detail-step="1" aria-label="下个月">›</button><span class="tg-detail-loading" role="status" aria-live="polite"></span><p class="tg-detail-error" role="alert"></p></div>' +
-      monthCalendar(month, () => "") +
-      '<div class="tg-calendar-legend">' +
-      statuses.map(badge).join("") +
-      '</div><section class="tg-history"><h3>历史充值记录</h3><div class="tg-history-body">正在加载…</div></section>';
-    const values = [...content.querySelectorAll(".metric-value")],
-      notes = content.querySelector(".tg-detail-notes"),
-      grid = content.querySelector(".tg-detail-calendar"),
-      title = content.querySelector(".tg-detail-month strong"),
-      status = content.querySelector("[role=status]"),
-      error = content.querySelector("[role=alert]");
-    const current = () =>
-      dialog.element.isConnected &&
-      activeDetail === dialog &&
-      host === root &&
-      owner === auth.user?.id;
-    function render(snapshot, wanted) {
-      const a = snapshot.summary;
-      if (!snapshot.student || (showSummary && !a)) throw Error("学生档案已变化，请重新打开详情");
-      const byDate = new Map(
-        snapshot.attendance
-          .filter((r) => r.student_id === id)
-          .map((r) => [r.date, r]),
-      );
-      const calendar = monthCalendar(wanted, (date, n) => {
-        const record = byDate.get(date),
-          status = record?.status === "停课" ? "放假" : record?.status,
-          tone = statusTone(status),
-          title = record
-            ? [
-                date,
-                record.status,
-                record.raw_status ? "原始记录：" + record.raw_status : "",
-                record.notes,
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : date + " 无已保存考勤";
-        return (
-          '<div class="tg-calendar-day" data-date="' +
-          date +
-          '" data-status="' +
-          esc(status || "") +
-          '" title="' +
-          esc(title) +
-          '"' +
-          (tone ? badgeColorStyle(tone) : "") +
-          "><span>" +
-          n +
-          '</span><span class="tg-calendar-status">' +
-          esc(status === "未登记" ? "异常/空白" : status || "—") +
-          "</span></div>"
-        );
-      });
-      const template = document.createElement("template");
-      template.innerHTML = calendar;
-      const scrollTop = panel.scrollTop;
-      // Commit the complete month synchronously; no empty/loading render in between.
-      values.forEach((node, index) => {
-        const [, actual, gift] = fields[index];
-        node.classList.toggle("money-pair", Boolean(gift));
-        node.classList.toggle("negative-text", !gift && a[actual] < 0);
-        node.innerHTML = gift ? actualGiftMarkup(Number(a[actual] || 0) / 100, Number(a[gift] || 0) / 100) : esc(money(a[actual]));
-      });
-      if (notes) {
-        notes.children[0].textContent = a.unpaid_current_fee
-          ? "本月费用含未付 " + money(a.unpaid_current_fee)
-          : "";
-        notes.children[1].textContent = a.prior_debt_gift_offset
-          ? "赠送余额抵扣结转或调整欠费 " + money(a.prior_debt_gift_offset)
-          : "";
-      }
-      content.querySelector(".tg-actions").innerHTML =
-        renderStudentBadge(student, { grade: snapshot.student.grade }) + renderGradeBadge(snapshot.student.grade);
-      const [year, m] = wanted.split("-").map(Number);
-      title.textContent = year + "年" + m + "月";
-      grid.replaceChildren(
-        ...template.content.querySelector(".tg-detail-calendar").childNodes,
-      );
-      content.dataset.month = wanted;
-      panel.scrollTop = scrollTop;
+      monthCalendar(month,()=> '') + '<div class="tg-calendar-legend">' + statuses.filter(s=>s!=='不适用').map(badge).join('') +
+      '</div><section class="tg-history"><div class="tg-actions"><h3>充值记录</h3>' + (showSummary ? '<button class="btn tg-history-toggle">查看全部历史</button>' : '') + '</div><div class="tg-history-body">正在加载…</div></section>';
+    const grid = content.querySelector('.tg-detail-calendar'), title = content.querySelector('.tg-detail-month strong'), error = content.querySelector('[role=alert]'), loading = content.querySelector('[role=status]'), copy = content.querySelector('.tg-statement-copy');
+    const current = () => dialog.element.isConnected && activeDetail === dialog && host === root && owner === auth.user?.id;
+    content.querySelector('.tg-detail-edit')?.addEventListener('click',()=> { dialog.close(); profileForm(data.students.find(s=>s.id===id) || student); });
+    function busy(value) { content.dataset.loading=String(value); content.setAttribute('aria-busy',String(value)); loading.textContent=value?'…':''; if(copy)copy.disabled=value || !report || report.range.empty; }
+    function renderHistory() {
+      const rows = fullHistory || !showSummary ? historyRecords : (report?.records || []);
+      content.querySelector('.tg-history h3').textContent = showSummary && !fullHistory ? '期间充值记录' : '历史充值记录';
+      content.querySelector('.tg-history-body').innerHTML = rows.length ? table(['日期','类型','实际/赠送金额','支付方式','备注'], rows.map(r=>tr([esc(r.date),esc(r.kind),'<span class="money-pair">'+actualGiftMarkup((r.actual_amount??r.amount)/100,(r.gift_amount||0)/100)+'</span>',esc(r.method),esc(r.notes)]))) : '暂无充值记录';
     }
-    for (const button of content.querySelectorAll("[data-detail-step]"))
-      button.onclick = async () => {
-        month = offsetMonth(
-          month + "-01",
-          Number(button.dataset.detailStep),
-        ).slice(0, 7);
-        const wanted = month,
-          request = ++sequence;
-        controller?.abort();
-        controller = new AbortController();
-        content.dataset.loading = "true";
-        content.setAttribute("aria-busy", "true");
-        status.textContent = "…";
-        status.setAttribute("aria-label", "正在加载" + wanted);
-        error.textContent = "";
-        try {
-          const next = await api(
-            "student-detail?student_id=" + id + "&month=" + wanted + (showSummary ? "&summary=1" : ""),
-            undefined,
-            controller.signal,
-          );
-          if (current() && request === sequence) render(next, wanted);
-        } catch (e) {
-          if (current() && request === sequence) {
-            month = content.dataset.month;
-            error.textContent = e.message;
-          }
-        } finally {
-          if (current() && request === sequence) {
-            content.dataset.loading = "false";
-            content.setAttribute("aria-busy", "false");
-            status.textContent = "";
-            status.removeAttribute("aria-label");
-          }
-        }
-      };
-    const history = content.querySelector(".tg-history-body");
-    api("student-history?student_id=" + id, undefined, historyController.signal)
-      .then(({ records }) => {
-        if (!current()) return;
-        history.innerHTML = records.length
-          ? table(
-              ["日期", "类型", "实际金额", "赠送金额", "支付方式", "备注"],
-              records.map((r) =>
-                tr([
-                  esc(r.date),
-                  esc(r.kind),
-                  money(r.actual_amount ?? r.amount),
-                  money(r.gift_amount),
-                  esc(r.method),
-                  esc(r.notes),
-                ]),
-              ),
-            )
-          : "暂无充值记录";
-      })
-      .catch((e) => {
-        if (current()) history.textContent = e.message;
+    function renderCalendar(snapshot, wanted) {
+      const byDate = new Map(snapshot.attendance.map(r=>[r.date,r]));
+      const html=monthCalendar(wanted,(date,n)=> {
+        const inside=!showSummary || (report && !report.range.empty && date>=report.range.start && date<=report.range.end);
+        const record=inside?byDate.get(date):null, status=record?.status==='停课'?'放假':record?.status;
+        const tone=status==='不适用'?null:statusTone(status);
+        const hint=!inside?'不在账单范围内':record?[record.status,record.raw_status,record.notes].filter(Boolean).join(' · '):'无已保存考勤';
+        return '<div class="tg-calendar-day'+(!inside?' tg-calendar-outside':'')+'" data-date="'+date+'" data-status="'+esc(status||'')+'" title="'+esc(date+' '+hint)+'"'+(tone?badgeColorStyle(tone):'')+'><span>'+n+'</span><span class="tg-calendar-status">'+esc(status==='不适用'?'-':status==='未登记'?'异常/空白':status||'-')+'</span></div>';
       });
-    render({
-      student: { ...student, grade: initial?.grade || student.grade },
-      summary: initial,
-      attendance: data.attendance,
-    }, month);
-    content.dataset.loading = "false";
+      const template=document.createElement('template'); template.innerHTML=html;
+      const scroll=panel.scrollTop;
+      grid.replaceChildren(...template.content.querySelector('.tg-detail-calendar').childNodes);
+      const [year,m]=wanted.split('-').map(Number); title.textContent=year+'年'+m+'月'; content.dataset.month=wanted; panel.scrollTop=scroll;
+      content.querySelectorAll('[data-detail-step]').forEach(b=> {b.disabled=showSummary && (!report?.months?.length || !report.months.includes(offsetMonth(wanted+'-01',Number(b.dataset.detailStep)).slice(0,7)));});
+    }
+    async function loadMonth(wanted) {
+      if(showSummary) { if(report?.months.includes(wanted)){month=wanted;renderCalendar(report,month);} return; }
+      const request=++sequence; controller?.abort();controller=new AbortController();busy(true);error.textContent='';
+      try {const next=await api('student-detail?student_id='+id+'&month='+wanted,undefined,controller.signal); if(current()&&request===sequence){month=wanted;renderCalendar(next,month);}}
+      catch(e){if(current()&&request===sequence)error.textContent=e.message;}
+      finally{if(current()&&request===sequence)busy(false);}
+    }
+    for(const b of content.querySelectorAll('[data-detail-step]'))b.onclick=()=>loadMonth(offsetMonth(month+'-01',Number(b.dataset.detailStep)).slice(0,7));
+    let mode='all',start='',end='';
+    function renderRangeControl() {
+      content.querySelector('.tg-statement-range').innerHTML=dateRangePickerControl({scope:'tuoguan-statement',start,end,disabled:mode!=='range'});
+      content.querySelectorAll('[data-detail-mode]').forEach(b=>b.classList.toggle('active',b.dataset.detailMode===mode));
+      bindDateRangePickerControls(content);
+    }
+    async function loadStatement() {
+      const request=++sequence;controller?.abort();controller=new AbortController();busy(true);error.textContent='';
+      try {
+        const next=await api('student-statement?'+new URLSearchParams({student_id:id,mode,start,end}),undefined,controller.signal);
+        if(!current()||request!==sequence)return;
+        report=next; content.dataset.rangeStart=next.range.start;content.dataset.rangeEnd=next.range.end;
+        const a=next.summary || {};
+        content.querySelectorAll('.metric-value').forEach((node,index)=>{const[,actual,gift]=fields[index];node.classList.toggle('money-pair',Boolean(gift));node.classList.toggle('negative-text',!gift&&a[actual]<0);node.innerHTML=gift?actualGiftMarkup(a[actual]/100,a[gift]/100):esc(money(a[actual]));});
+        content.querySelector('.tg-statement-scope').textContent=next.range.empty?'暂无可确定的托管日期':next.range.start+' 至 '+next.range.end+' · '+(next.grades?.join('、')||next.student.grade);
+        content.querySelector('.tg-detail-notes').textContent=[a.refund?'期间退款 '+money(a.refund):'',a.unpaid_balance?'期末欠费 '+money(a.unpaid_balance):'',a.prior_debt_gift_offset?'赠送抵扣此前欠费 '+money(a.prior_debt_gift_offset):'',a.adjustment?'期间账户调整 '+money(a.adjustment):''].filter(Boolean).join('；');
+        if(!next.months.includes(month))month=next.months.at(-1)||day.slice(0,7);
+        renderCalendar(next,month);renderHistory();
+      }catch(e){if(current()&&request===sequence){report=null;error.textContent=e.message;}}
+      finally{if(current()&&request===sequence)busy(false);}
+    }
+    dialog.applyRange=async (a,b)=>{if(!current()||!showSummary)return;mode='range';start=a;end=b;renderRangeControl();await loadStatement();};
+    if(showSummary) {
+      for(const b of content.querySelectorAll('[data-detail-mode]'))b.onclick=()=>{mode=b.dataset.detailMode;if(mode==='range'&&(!start||!end)){start=report?.range.start||month+'-01';end=report?.range.end||today();}renderRangeControl();loadStatement();};
+      content.querySelector('.tg-history-toggle').onclick=async e=>{
+        if(!fullHistory&&!historyLoaded){try{const result=await api('student-history?student_id='+id,undefined,historyController.signal);if(!current())return;historyRecords=result.records;historyLoaded=true;}catch(err){if(current())error.textContent=err.message;return;}}
+        if(!current())return;fullHistory=!fullHistory;e.target.textContent=fullHistory?'仅看期间记录':'查看全部历史';renderHistory();
+      };
+      copy.onclick=()=>{if(!copy.disabled&&report)TuoguanStatement.preview(report);};
+      renderRangeControl();loadStatement();
+    } else {
+      renderCalendar({attendance:data.attendance.filter(r=>r.student_id===id)},month);busy(false);
+      api('student-history?student_id='+id,undefined,historyController.signal).then(({records})=>{if(current()){historyRecords=records;renderHistory();}}).catch(e=>{if(current())error.textContent=e.message;});
+    }
   }
   function bindStudentDetails(body, selector, options) {
     body.querySelectorAll(selector).forEach((row) => {
@@ -570,6 +471,35 @@ window.TuoguanUI = (() => {
       grade.onchange = update;
       update();
     }
+  }
+  function profileDateValue(student, key) {
+    return student[key] ?? student[key === "first_date_override" ? "first_attendance_date" : "last_attendance_date"] ?? "—";
+  }
+  function profileDateTitle(student, key) {
+    const actual = student[key === "first_date_override" ? "first_attendance_date" : "last_attendance_date"] || "无";
+    return (student[key] ? "人工修正的档案日期" : "自动考勤日期") + "；真实出勤日期：" + actual + (student[key] ? "；修正人：" + student.date_override_actor : "");
+  }
+  function profileDateForm(student, key) {
+    if (!canView("tgStudents") || isReadonlyUser()) return;
+    const host = root, source = data, owner = auth.user?.id;
+    const label = key === "first_date_override" ? "托管首日" : "上次在托";
+    const modal = form(student.name + " · " + label,
+      input(key, label + "（档案日期）", profileDateValue(student, key) === "—" ? "" : profileDateValue(student, key), "date") +
+      '<button type="button" class="btn tg-clear-profile-date">恢复自动日期</button><p class="muted-tip">只修正档案显示，不修改参与周期、真实考勤或资金。' + esc(profileDateTitle(student, key)) + '</p>',
+      values => saveProfile(student, { [key]: values[key] || null }),
+      () => "档案日期已保存",
+      updated => {
+        if (root !== host || data !== source || auth.user?.id !== owner) return;
+        Object.assign(student, updated);
+        for (const button of root.querySelectorAll('.tg-profile-date[data-id="' + student.id + '"]')) {
+          button.textContent = profileDateValue(student, button.dataset.field);
+          button.title = profileDateTitle(student, button.dataset.field);
+        }
+        message("档案日期已保存");
+      });
+    const dateInput = modal.element.querySelector('[name="' + key + '"]');
+    modal.element.querySelector('.tg-clear-profile-date').onclick = () => { closeCustomDatePicker(); dateInput.value = ""; };
+    openCustomDatePicker(dateInput);
   }
   function manageMatrixDates() {
     if (!canView("tgAttendance") || isReadonlyUser()) return;
@@ -1260,6 +1190,10 @@ window.TuoguanUI = (() => {
         : editable
           ? defaultStatus
           : "—";
+      if (label === "不适用" || label === "—") {
+        const meaning = record ? "已保存：" + record.status : editable ? "未保存的默认不适用" : "不在托管参与周期内";
+        return '<span class="tg-status-dash" title="' + esc(meaning) + '" aria-label="' + esc(meaning) + '">-</span>';
+      }
       return badge(label);
     };
     body.innerHTML =
@@ -1275,7 +1209,7 @@ window.TuoguanUI = (() => {
         : "") +
       "</div>" +
       table(
-        ["学生", "年级", ...dates.map((d) => d.slice(5))],
+        ["学生", "年级", ...dates.map((d) => '<span class="tg-date-heading"><small>' + weekdayCn(d) + '</small><span>' + d.slice(5) + '</span></span>')],
         monthStudents.map(
           (s) =>
             '<tr data-student="' +
@@ -1345,7 +1279,7 @@ window.TuoguanUI = (() => {
         dates
           .map(
             (date) =>
-              '<th><input type="checkbox" class="tg-select-date" data-date="' +
+              '<th data-date="' + date + '"><input type="checkbox" class="tg-select-date" data-date="' +
               date +
               '" aria-label="选择' +
               date +
@@ -1358,7 +1292,10 @@ window.TuoguanUI = (() => {
           .join("") +
         "</tr>",
     );
+    dates.forEach((date, index) => { matrix.tHead.rows[1].cells[index + 4].dataset.date = date; });
     locateMatrix(matrix);
+    const selectionRows = [...matrix.querySelectorAll('tbody tr[data-student]')],
+      selectionCells = [...matrix.querySelectorAll(':is(td,th)[data-date]')];
     const validCells = monthStudents.flatMap((s) =>
       dates
         .filter((date) => currentPeriod(s, date))
@@ -1377,7 +1314,13 @@ window.TuoguanUI = (() => {
     const batchButton = body.querySelector("#tg-batch-attendance"),
       allBox = matrix.querySelector(".tg-select-all");
     function paintSelection() {
-      const count = targets().length;
+      const targetKeys = new Set(targets().map(cell => cell.student_id + ':' + cell.date)),
+        count = targetKeys.size;
+      for (const row of selectionRows) row.classList.toggle('tg-selected-row', selectedStudents.has(Number(row.dataset.student)));
+      for (const cell of selectionCells) {
+        cell.classList.toggle('tg-selected-col', selectedDates.has(cell.dataset.date));
+        cell.classList.toggle('tg-batch-target', cell.tagName === 'TD' && canWrite && targetKeys.has(cell.parentElement.dataset.student + ':' + cell.dataset.date));
+      }
       if (batchButton) {
         batchButton.disabled = !count || batchSaving;
         batchButton.textContent = count
@@ -1705,7 +1648,7 @@ window.TuoguanUI = (() => {
     body.innerHTML =
       '<div class="tg-actions"><button class="btn primary" id="tg-new" ' + (isReadonlyUser() ? 'disabled' : '') + '>新建托管学生</button></div>' +
       listTable(
-        ["学生", "年级", "状态", "托管首日", "上次在托", "操作"],
+        ["学生", "年级", "状态", "托管首日", "上次在托"],
         students.map((s) => {
           return tr([
             studentBadge(s.id),
@@ -1719,9 +1662,7 @@ window.TuoguanUI = (() => {
               renderGradeBadge(s.grade) +
               "</button>",
             `<select class="cell-select inline-status-select tg-profile-status" data-field="status" data-student="${s.id}" aria-label="${esc(s.name)}档案状态" ${isReadonlyUser() ? "disabled" : ""}>${opt(profileStatuses, s.status)}</select>`,
-            s.first_attendance_date || "—",
-            s.last_attendance_date || "—",
-            '<button class="btn tg-profile-link tg-edit-profile" data-id="' + s.id + '" ' + (isReadonlyUser() ? 'disabled' : '') + '>编辑档案</button>',
+            ...["first_date_override", "last_date_override"].map(key => '<button class="tg-profile-link tg-profile-date" data-id="' + s.id + '" data-field="' + key + '" title="' + esc(profileDateTitle(s, key)) + '" aria-label="修改' + esc(s.name) + (key === 'first_date_override' ? '托管首日' : '上次在托') + '" ' + (isReadonlyUser() ? 'disabled' : '') + '>' + esc(profileDateValue(s, key)) + '</button>'),
           ], ' class="tg-student-row" data-student="' + s.id + '" tabindex="0" role="button" aria-label="查看' + esc(s.name) + '托管详情"');
         }),
       );
@@ -1756,7 +1697,7 @@ window.TuoguanUI = (() => {
         }
       };
     root.querySelector("#tg-new").onclick = () => profileForm();
-    body.querySelectorAll(".tg-profile-link").forEach(
+    body.querySelectorAll(".tg-profile-grade").forEach(
       (b) =>
         (b.onclick = () =>
           profileForm(
@@ -1764,6 +1705,10 @@ window.TuoguanUI = (() => {
             b.classList.contains("tg-profile-grade"),
           )),
     );
+    body.querySelectorAll(".tg-profile-date").forEach(button => button.onclick = event => {
+      event.stopPropagation();
+      profileDateForm(data.students.find(s => s.id === Number(button.dataset.id)), button.dataset.field);
+    });
     bindStudentDetails(body, ".tg-student-row", { showSummary: false });
   }
   function moneyForm(record = null) {
@@ -2061,29 +2006,20 @@ window.TuoguanUI = (() => {
             matches(s, s),
         )
         .sort(compareStudentGradeName),
-      keys = [
-        "fee",
-        "actual_consumption",
-        "gift_consumption",
-        "opening_actual",
-        "opening_gift",
-        "actual_recharge",
-        "gift_recharge",
-        "actual_balance",
-        "gift_balance",
+      pairs = [
+        ["actual_consumption", "gift_consumption"],
+        ["opening_actual", "opening_gift"],
+        ["actual_recharge", "gift_recharge"],
+        ["actual_balance", "gift_balance"],
       ];
     const headers = [
       "学生",
       "年级",
-      "本月托管消费",
-      "本月实际消费",
-      "本月赠送消费",
-      "上月实际结转",
-      "上月赠送结转",
-      "本月实际充值",
-      "本月赠送充值",
-      "月末实际余额",
-      "月末赠送余额",
+      { label: "本月托管消费", alignment: "right" },
+      { label: "本月实际/赠送消费", alignment: "right" },
+      { label: "上月实际/赠送结转", alignment: "right" },
+      { label: "本月实际/赠送充值", alignment: "right" },
+      { label: "月末实际/赠送余额", alignment: "right" },
     ];
     const sum = (k) => money(rows.reduce((n, r) => n + r[k], 0));
     body.innerHTML =
@@ -2100,14 +2036,8 @@ window.TuoguanUI = (() => {
             [
               renderStudentBadge(r, { grade: r.grade }),
               renderGradeBadge(r.grade),
-              ...keys.map(
-                (k) =>
-                  '<span class="' +
-                  (r[k] < 0 ? "tg-negative" : "") +
-                  '">' +
-                  money(r[k]) +
-                  "</span>",
-              ),
+              '<span class="' + (r.fee < 0 ? "tg-negative" : "") + '">' + money(r.fee) + '</span>',
+              ...pairs.map(([actual, gift]) => '<span class="money-pair">' + actualGiftMarkup(r[actual] / 100, r[gift] / 100) + '</span>'),
             ],
             ' class="tg-fee-row" data-student="' +
               r.id +
@@ -2410,5 +2340,5 @@ window.TuoguanUI = (() => {
         message(e.message);
     }
   }
-  return { mount, applyRange };
+  return { mount, applyRange, applyStatementRange: (start, end) => activeDetail?.applyRange?.(start, end) };
 })();

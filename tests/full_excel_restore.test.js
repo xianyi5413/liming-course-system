@@ -12,6 +12,7 @@ const { createWorkbook, parseWorkbook, readZip, zipStore, validateWorkbookStruct
 const { BACKUP_FORMAT, FORMAT_VERSION, buildFullDataBufferFromSourceData, exportFullData, verifyFullData, restoreFullData, expectedSheetNames, SETTING_LABELS } = require("../src/excel/full_backup");
 
 const root = path.resolve(__dirname, ".."); const serverScript = path.join(root, "src", "server.js");
+const custodySheetNames = ["托管学生", "托管每日签到", "托管充值流水", "托管收费规则"];
 let tempRoot; let sourcePath; let targetPath; let backupPath; let verified; let sourceSnapshot; let longJson; let longContent;
 
 function passwordHash(password, salt = "00112233445566778899aabbccddeeff") { return `pbkdf2$${salt}$${crypto.pbkdf2Sync(password, salt, 120000, 32, "sha256").toString("hex")}`; }
@@ -64,6 +65,9 @@ function snapshot(db) {
   }));
 }
 function rebuiltWorkbook(mutator) { const parsed = parseWorkbook(fs.readFileSync(backupPath)); const sheets = parsed.sheets.map((sheet) => ({ name: sheet.name, state: sheet.state, rows: sheet.rows.map((row) => [...row]) })); mutator(sheets); return createWorkbook(sheets); }
+function preV14Sheets(workbook) {
+  return workbook.sheets.filter(sheet => !custodySheetNames.includes(sheet.name)).map(sheet => ({ name: sheet.name, state: sheet.state, rows: sheet.rows.filter(row => sheet.name !== '__恢复元数据' || row[0] !== '工作表' || !custodySheetNames.includes(row[1])).map(row => [...row]) }));
+}
 function legacyUnsafeWorkbook() { const safe = createWorkbook(Array.from({ length: 33 }, (_, index) => ({ name: index === 32 ? "审计事件" : `旧表${index + 1}`, rows: [["字段"], ["ok"]] }))); const entries = readZip(safe); entries.set("xl/worksheets/sheet33.xml", Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="G1" t="inlineStr"><is><t>操作后JSON</t></is></c></row><row r="2"><c r="G2" t="inlineStr"><is><t>${"x".repeat(32767)}</t></is></c></row></sheetData></worksheet>`)); return zipStore([...entries].map(([name, data]) => ({ name, data }))); }
 
 before(() => {
@@ -75,7 +79,7 @@ after(() => { if (tempRoot && path.basename(tempRoot).startsWith("liming-full-ex
 test("legacy corruption sample reproduces sheet33 audit G2 at 32767 UTF-16 units", () => { const parsed = parseWorkbook(legacyUnsafeWorkbook()); assert.equal(parsed.sheets[32].name, "审计事件"); assert.equal(parsed.sheets[32].rows[1][6].length, 32767); });
 test("structural validator rejects the legacy 32767-cell workbook", () => assert.throws(() => validateWorkbookStructure(legacyUnsafeWorkbook()), (error) => error.code === "XLSX_CELL_TEXT_TOO_LONG"));
 test("writer rejects any unchunked cell above the 30000 limit", () => assert.throws(() => createWorkbook([{ name: "超长", rows: [["值"], ["x".repeat(30001)]] }]), (error) => error.code === "XLSX_CELL_TEXT_TOO_LONG"));
-test("full export uses v13", () => { assert.equal(verified.format, BACKUP_FORMAT); assert.equal(verified.version, FORMAT_VERSION); assert.equal(FORMAT_VERSION, 13); });
+test("full export uses v15", () => { assert.equal(verified.format, BACKUP_FORMAT); assert.equal(verified.version, FORMAT_VERSION); assert.equal(FORMAT_VERSION, 15); });
 test("v9 retains salary tables, formulas, monthly K and explicit special base source", () => {
   assert.equal(verified.data.salary_tables[0].name, '合成秋季薪资表');
   assert.equal(verified.data.salary_tables[0].teacher_id, 101);
@@ -88,7 +92,7 @@ test("legacy v6 keeps global salary tables unassigned through restore", () => {
   const clean = structuredClone(verified.data);
   for (const row of clean.salary_tables) delete row.teacher_id;
   const parsed = parseWorkbook(buildFullDataBufferFromSourceData(clean).buffer);
-  const sheets = parsed.sheets.map(sheet => ({ name: sheet.name, state: sheet.state, rows: sheet.rows.map(row => [...row]) }));
+  const sheets = preV14Sheets(parsed);
   const info = sheets.find(sheet => sheet.name === '导出说明'), meta = sheets.find(sheet => sheet.name === '__恢复元数据');
   info.rows.find(row => row[0] === '格式版本')[1] = 6;
   meta.rows.find(row => row[1] === 'format_version')[2] = 6;
@@ -109,7 +113,7 @@ test("legacy v4 full workbook restores without silently inventing new salary dat
   delete clean.salary_tables; delete clean.salary_table_rules; delete clean.teacher_monthly_performance;
   for (const row of clean.lessons) { delete row.teacher_base_salary_source; delete row.teacher_base_salary_override; }
   const original = parseWorkbook(buildFullDataBufferFromSourceData(clean).buffer);
-  const sheets = original.sheets.map(sheet => ({ name: sheet.name, state: sheet.state, rows: sheet.rows.map(row => [...row]) }));
+  const sheets = preV14Sheets(original);
   const info = sheets.find(sheet => sheet.name === '导出说明');
   info.rows.find(row => row[0] === '格式版本')[1] = 4;
   const metadata = sheets.find(sheet => sheet.name === '__恢复元数据');
@@ -130,8 +134,8 @@ test("legacy v4 full workbook restores without silently inventing new salary dat
     assert.equal(restored.prepare('SELECT teacher_salary FROM lessons WHERE id=701').get().teacher_salary, 220.5);
   } finally { restored.close(); }
 });
-test("visible workbook has exactly 22 business sheets", () => assert.deepEqual(verified.workbook.sheets.filter((sheet) => sheet.state === "visible").map((sheet) => sheet.name), VISIBLE_SHEET_NAMES));
-test("visible sheet order is the approved order", () => assert.deepEqual(VISIBLE_SHEET_NAMES, ["导出说明", "所有课程数据", "所有学生费用明细", "所有充值记录", "期初余额", "所有学生单价", "所有班级管理", "学生档案", "所有教师车费明细", "所有教师课时明细", "所有教师薪资规则", "教师档案", "员工", "所有员工薪资", "所有员工考勤", "所有日常开销", "系统设置", "基础数据", "费用标准", "操作日志", "角色管理", "账号管理"]));
+test("visible workbook has exactly 26 business sheets", () => { assert.equal(VISIBLE_SHEET_NAMES.length, 26); assert.deepEqual(verified.workbook.sheets.filter((sheet) => sheet.state === "visible").map((sheet) => sheet.name), VISIBLE_SHEET_NAMES); });
+test("visible sheet order is the approved order", () => assert.deepEqual(VISIBLE_SHEET_NAMES, ["导出说明", ...custodySheetNames, "所有课程数据", "所有学生费用明细", "所有充值记录", "期初余额", "所有学生单价", "所有班级管理", "学生档案", "所有教师车费明细", "所有教师课时明细", "所有教师薪资规则", "教师档案", "员工", "所有员工薪资", "所有员工考勤", "所有日常开销", "系统设置", "基础数据", "费用标准", "操作日志", "角色管理", "账号管理"]));
 test("full workbook has the exact visible and hidden sequence", () => assert.deepEqual(verified.workbook.sheets.map((sheet) => sheet.name), expectedSheetNames()));
 test("four internal recovery sheets are veryHidden", () => { assert.deepEqual(verified.workbook.sheets.filter((sheet) => sheet.state === "veryHidden").map((sheet) => sheet.name), HIDDEN_SHEET_NAMES); });
 test("removed technical sheets are not visible", () => { const removed = ["审计事件", "数据检查记录", "数据检查忽略项", "字段定义", "教师调整兼容数据", "账号认证数据", "角色筛选预设", "账号筛选预设", "课程通知完成记录", "家长群问候记录"]; assert.equal(removed.some((name) => verified.workbook.sheetMap.has(name)), false); });
@@ -166,11 +170,11 @@ test("class management does not expose students_key", () => assert.deepEqual(ver
 test("teacher lesson detail keeps actual salary and omits recalculable rule salary", () => { const sheet = verified.workbook.sheetMap.get("所有教师课时明细"); assert.deepEqual(sheet.rows[0], ["授课老师", "日期", "星期", "时间", "教室", "状态", "年级", "科目", "学生", "备注", "教师薪资"]); assert.equal(sheet.rows[1][10], 220.5); assert.equal(sheet.rows[0].includes("规则薪资"), false); });
 test("operation log only exposes current page fields", () => assert.deepEqual(verified.workbook.sheetMap.get("操作日志").rows[0], ["操作人", "操作账号", "操作类型", "操作内容", "结果", "操作时间"]));
 test("operation log visible sheet contains no raw JSON IP or User-Agent", () => assert.doesNotMatch(JSON.stringify(verified.workbook.sheetMap.get("操作日志").rows), /extra_json|before_json|after_json|127\.0\.0\.1|test-agent|User-Agent|客户端IP/));
-test("operation logs can be excluded while preserving the v4 sheet contract and metadata", () => {
+test("operation logs can be excluded while preserving the current sheet contract and metadata", () => {
   const output = path.join(tempRoot, "without logs", "全量数据_不含操作日志.xlsx");
   exportFullData({ dbPath: sourcePath, outputPath: output, includeOperationLogs: false });
   const result = verifyFullData(output); const info = new Map(result.workbook.sheetMap.get("导出说明").rows.slice(1).map((row) => [row[0], row[1]]));
-  assert.equal(result.version, 8); assert.equal(result.operation_logs_included, false); assert.equal(result.workbook.sheetMap.get("操作日志").rows.length, 1); assert.match(info.get("是否包含操作日志"), /^否/);
+  assert.equal(result.version, FORMAT_VERSION); assert.equal(result.operation_logs_included, false); assert.equal(result.workbook.sheetMap.get("操作日志").rows.length, 1); assert.match(info.get("是否包含操作日志"), /^否/);
   const metadata = new Map(result.workbook.sheetMap.get("__恢复元数据").rows.filter((row) => row[0] === "元数据").map((row) => [row[1], row[2]])); assert.equal(metadata.get("operation_logs_included"), "false");
 });
 test("long operation content and JSON are chunked and fully reassembled", () => { const row = verified.data.operation_logs.find((item) => item.id === 1901); assert.equal(row.operation_content, longContent); assert.equal(row.extra_json, longJson); assert.ok(verified.workbook.sheetMap.get("__长文本分片").rows.length > 3); });
@@ -205,7 +209,7 @@ test("restored database passes foreign_key_check", () => { const db = new Databa
 test("backup_records is not restored", () => { const db = new DatabaseSync(targetPath, { readOnly: true }); assert.equal(db.prepare("SELECT COUNT(*) AS count FROM backup_records").get().count, 0); db.close(); });
 test("excluded diagnostic audit events are not restored", () => { const db = new DatabaseSync(targetPath, { readOnly: true }); assert.equal(db.prepare("SELECT COUNT(*) AS count FROM audit_events").get().count, 0); db.close(); });
 test("CLI export verify and restore work with spaces and Unicode paths", () => { const output = path.join(tempRoot, "CLI 空格", "全量.xlsx"); const target = path.join(tempRoot, "CLI 目标", "target.sqlite"); initDatabase(target); emptyManagedData(target); const run = (script, args) => spawnSync(process.execPath, [path.join(root, "scripts", "excel_backup", script), ...args], { cwd: root, encoding: "utf8" }); assert.equal(run("export_full_excel.js", ["--db", sourcePath, "--output", output]).status, 0); assert.equal(run("verify_full_excel.js", ["--input", output]).status, 0); assert.equal(run("restore_full_excel.js", ["--db", target, "--input", output, "--confirm", "OVERWRITE"]).status, 0); });
-test("synthetic v4 acceptance fixture uses the global opening-balance schema", () => { const output = path.join(tempRoot, "acceptance fixture", "黎明教育_全量数据_合成验收_v4.xlsx"); const result = spawnSync(process.execPath, [path.join(root, "scripts/excel_backup/create_acceptance_fixture.js"), "--output", output], { cwd: root, encoding: "utf8" }); assert.equal(result.status, 0, result.stderr); const fixture = verifyFullData(output); assert.equal(fixture.version, 8); assert.equal(fixture.data.student_opening_balances.length, 1); assert.equal(Object.prototype.hasOwnProperty.call(fixture.data.student_opening_balances[0], "month_key"), false); });
+test("synthetic acceptance fixture uses the global opening-balance schema", () => { const output = path.join(tempRoot, "acceptance fixture", "黎明教育_全量数据_合成验收.xlsx"); const result = spawnSync(process.execPath, [path.join(root, "scripts/excel_backup/create_acceptance_fixture.js"), "--output", output], { cwd: root, encoding: "utf8" }); assert.equal(result.status, 0, result.stderr); const fixture = verifyFullData(output); assert.equal(fixture.version, FORMAT_VERSION); assert.equal(fixture.data.student_opening_balances.length, 1); assert.equal(Object.prototype.hasOwnProperty.call(fixture.data.student_opening_balances[0], "month_key"), false); });
 test("full-data filename is Windows-safe", () => assert.doesNotMatch(path.basename(backupPath), /[<>:"/\\|?*]/));
 test("restored account can log in with its original password", async () => {
   const port = await freePort(); let stderr = "";

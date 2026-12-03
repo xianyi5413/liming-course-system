@@ -502,6 +502,25 @@ function createStore(db) {
           const old = get("SELECT * FROM tg_students WHERE id=?", b.id);
           if (!old || old.version !== b.version)
             fail("托管档案已变更，请刷新", 409);
+          const corrections = {};
+          for (const key of ["first_date_override", "last_date_override"]) {
+            if (!Object.hasOwn(b, key)) continue;
+            const value = b[key] === "" || b[key] === null ? null : b[key];
+            if (value !== null) {
+              date(value);
+              const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+              if (value > today) fail("档案日期不能晚于今天");
+            }
+            corrections[key] = value;
+          }
+          if (Object.keys(corrections).length) {
+            const actual = get("SELECT MIN(date) first,MAX(date) last FROM tg_attendance WHERE student_id=? AND status='出勤'", b.id);
+            const first = (Object.hasOwn(corrections, "first_date_override") ? corrections.first_date_override : old.first_date_override) ?? actual.first;
+            const last = (Object.hasOwn(corrections, "last_date_override") ? corrections.last_date_override : old.last_date_override) ?? actual.last;
+            if (first && last && first > last) fail("托管首日不能晚于上次在托");
+            if (first && actual.first && first > actual.first) fail("托管首日不能晚于真实首次出勤，请先核对考勤");
+            if (last && actual.last && last < actual.last) fail("上次在托不能早于真实最近出勤，请先核对考勤");
+          }
           if (old.grade !== grade) {
             if (!b.grade_effective_date) fail("修改年级请选择生效日期");
             changeGrade(old, grade, b.grade_effective_date, actor);
@@ -515,6 +534,12 @@ function createStore(db) {
             b.id,
           );
           id = b.id;
+          if (Object.keys(corrections).some(key => corrections[key] !== old[key])) {
+            run("UPDATE tg_students SET first_date_override=?,last_date_override=?,date_override_actor=?,date_override_at=? WHERE id=?",
+              Object.hasOwn(corrections, "first_date_override") ? corrections.first_date_override : old.first_date_override,
+              Object.hasOwn(corrections, "last_date_override") ? corrections.last_date_override : old.last_date_override,
+              actor, new Date().toISOString(), id);
+          }
         } else {
           if (b.month) {
             const names = all(
@@ -867,6 +892,7 @@ function createStore(db) {
     mutate,
     snapshot,
     studentDetail,
+    studentStatement: (id, options) => require('./tuoguan_statement').statement({ all, get }, id, options),
     calendarSnapshot,
     participationSnapshot,
     ledgerSnapshot,
