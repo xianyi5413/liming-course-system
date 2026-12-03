@@ -5,7 +5,7 @@ function account(
   ledger,
   month,
   cutoff = month + "-31",
-  { validateRefunds = false } = {},
+  { validateRefunds = false, rangeStart = null } = {},
 ) {
   // An amount correction keeps the original same-day FIFO position. Changing
   // student/date starts a new position; IDs still identify the actual evidence.
@@ -40,6 +40,14 @@ function account(
   ].sort();
   let carry = { actual: 0, gift: 0 },
     result;
+  // Range totals use the final allocations of actual ledger events. In particular,
+  // a later gift can repay a charge before rangeStart without becoming range consumption.
+  const range = rangeStart ? {
+    fee: 0, actual_consumption: 0, gift_consumption: 0,
+    actual_recharge: 0, gift_recharge: 0, refund: 0,
+    actual_refund: 0, gift_refund: 0, adjustment: 0,
+    actual_adjustment: 0, gift_adjustment: 0, prior_debt_gift_offset: 0,
+  } : null;
   for (const key of months) {
     if (key > month) break;
     let batches = [];
@@ -122,7 +130,7 @@ function account(
           actual_balance: actual,
           gift_balance: gift,
         });
-        let reclassified = 0;
+        let reclassified = 0, rangeReclassified = 0;
         for (const batch of batches) {
           const charge = active.get(batch.id);
           if (batch.source_type !== "lesson_debt" || !charge) continue;
@@ -136,10 +144,13 @@ function account(
             result.actual_consumption -= offset;
             result.gift_consumption += offset;
             reclassified += offset;
+            if (range && charge.date >= rangeStart) rangeReclassified += offset;
           }
         }
         result.prior_debt_gift_offset +=
           change.debtSettlement.gift_offset - reclassified;
+        if (range && row.date >= rangeStart)
+          range.prior_debt_gift_offset += change.debtSettlement.gift_offset - rangeReclassified;
         if (row.kind === "充值") {
           result.actual_recharge += actual;
           result.gift_recharge += gift;
@@ -204,7 +215,26 @@ function account(
         .reduce((sum, b) => sum + Math.max(0, -b.actual_balance), 0),
       ledger: current.map((r) => allocations.get(r.id)),
     });
+    if (range) for (const row of result.ledger.filter(r => r.date >= rangeStart)) {
+      if (row.attendance_id != null) {
+        range.fee -= row.amount;
+        range.actual_consumption -= row.actual_amount;
+        range.gift_consumption -= row.gift_amount;
+      } else if (row.kind === "充值") {
+        range.actual_recharge += row.actual_amount;
+        range.gift_recharge += row.gift_amount;
+      } else if (row.kind === "退款") {
+        range.refund -= row.amount;
+        range.actual_refund -= row.actual_amount;
+        range.gift_refund -= row.gift_amount;
+      } else {
+        range.adjustment += row.amount;
+        range.actual_adjustment += row.actual_amount;
+        range.gift_adjustment += row.gift_amount;
+      }
+    }
   }
+  if (range) result.range = range;
   return result;
 }
 module.exports = { account };

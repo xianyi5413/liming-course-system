@@ -31,7 +31,7 @@ const REFS = {
   import_id: "tg_imports",
 };
 const TYPE = "liming_custody";
-const VERSION = 6;
+const VERSION = 7;
 const Billing = require("./tuoguan_settlement");
 const Normalization = require("./tuoguan_normalization");
 const uuid = (value) =>
@@ -50,6 +50,18 @@ function normalize(value) {
 }
 const hash = (value) =>
   crypto.createHash("sha256").update(canonical(value)).digest("hex");
+// A v6 sync baseline predates these nullable columns. Only an untouched default
+// profile can match that older hash; actual corrections remain conflict checked.
+function legacyProfileRecord(table, record) {
+  if (table !== "tg_students" || record.first_date_override != null || record.last_date_override != null || record.date_override_actor || record.date_override_at) return null;
+  const legacy = { ...record };
+  for (const field of Object.keys(require("./tuoguan_schema").PROFILE_DATE_COLUMNS)) delete legacy[field];
+  return legacy;
+}
+function baselineMatches(table, record, expected) {
+  const legacy = legacyProfileRecord(table, record);
+  return hash(record) === expected || (legacy && hash(legacy) === expected);
+}
 const rows = (db, t) =>
   db.prepare("SELECT * FROM " + t + " ORDER BY rowid").all();
 const keyField = (t) => (t === "tg_calendar" ? "date" : "id");
@@ -175,7 +187,7 @@ function parse(db, text) {
   }
   if (
     bundle?.type !== TYPE ||
-    ![1, 2, 3, 4, 5, VERSION].includes(bundle.version)
+    ![1, 2, 3, 4, 5, 6, VERSION].includes(bundle.version)
   )
     fail("托管文本格式或版本不兼容");
   const { checksum, ...content } = bundle;
@@ -260,6 +272,7 @@ function parse(db, text) {
         r.status = "在托";
       if (bundle.version < 6 && t === "tg_audit") r.origin_json ??= "";
       if (bundle.version < 6 && t === "tg_rules") r.stage ??= "";
+      if (t === "tg_students") require("./tuoguan_schema").normalizeProfileDates(r);
       if (t === "tg_rules" && !["", "小学", "初中"].includes(r.stage))
         fail("收费学段无效");
       if (t === "tg_rules" && r.stage && r.absent !== 0)
@@ -597,6 +610,8 @@ function plan(db, bundle) {
           (bundle.teacher_links || []).find((l) => l.calendar_uid === item.uid)
             ?.name || null,
       });
+      const legacySource = legacyProfileRecord(t, item.record);
+      const legacySourceHash = legacySource && hash({ record: legacySource, teacher: null });
       const base = baselines.get(t + ":" + item.uid);
       for (const [f, parent] of Object.entries(REFS))
         if (r[f] != null) r[f] = mappings.get(parent + ":" + r[f]);
@@ -683,12 +698,12 @@ function plan(db, bundle) {
       let status = existing ? "skip" : "create",
         preserveBaseline = false;
       if (existing && canonical(existing) !== canonical(target)) {
-        if (base && !base.deleted && base.source_hash === source_hash) {
+        if (base && !base.deleted && (base.source_hash === source_hash || base.source_hash === legacySourceHash)) {
           preserveBaseline = true; // Source unchanged: preserve independent target edits.
         } else if (
           base &&
           !base.deleted &&
-          hash(existing) === base.target_hash
+          baselineMatches(t, existing, base.target_hash)
         ) {
           if (r.version != null && r.version < existing.version)
             conflict = "来源版本较旧，禁止回退";

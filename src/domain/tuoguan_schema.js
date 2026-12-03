@@ -8,6 +8,25 @@ const PROFILE_STATUS_COLUMN =
   "TEXT NOT NULL DEFAULT '在托' CHECK(status IN ('在托','暂停','已流出','已毕业'))";
 const PERIOD_DEFAULT_COLUMN =
   "TEXT NOT NULL DEFAULT '出勤' CHECK(default_status IN ('出勤','不适用'))";
+const PROFILE_DATE_COLUMNS = {
+  first_date_override: "TEXT",
+  last_date_override: "TEXT",
+  date_override_actor: "TEXT NOT NULL DEFAULT ''",
+  date_override_at: "TEXT NOT NULL DEFAULT ''",
+};
+function normalizeProfileDates(row) {
+  row.first_date_override ??= null;
+  row.last_date_override ??= null;
+  row.date_override_actor ??= "";
+  row.date_override_at ??= "";
+  for (const key of ["first_date_override", "last_date_override"]) {
+    const value = row[key];
+    if (value !== null && (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value)) throw Error("档案修正日期无效");
+  }
+  if (row.first_date_override && row.last_date_override && row.first_date_override > row.last_date_override) throw Error("托管首日不能晚于上次在托");
+  if (typeof row.date_override_actor !== "string" || typeof row.date_override_at !== "string") throw Error("档案日期来源无效");
+  return row;
+}
 const MONEY_COLUMNS = {
   version: "INTEGER NOT NULL DEFAULT 1",
   voided_at: "TEXT",
@@ -114,6 +133,7 @@ function simplifyBackup(data) {
         throw Error("托管年级无效");
   for (const row of data.tg_audit || []) row.origin_json ??= "";
   for (const row of data.tg_students || []) {
+    normalizeProfileDates(row);
     row.status ??= "在托";
     if (!PROFILE_STATUSES.includes(row.status)) throw Error("托管档案状态无效");
   }
@@ -187,6 +207,7 @@ function migrate(db, { settle = true } = {}) {
       .prepare("PRAGMA table_info(tg_students)")
       .all()
       .some((c) => c.name === "status");
+  const missingProfileDates = exists("tg_students") && Object.keys(PROFILE_DATE_COLUMNS).some(key => !db.prepare("PRAGMA table_info(tg_students)").all().some(column => column.name === key));
   const missingMoney =
     exists("tg_ledger") &&
     Object.keys(MONEY_COLUMNS).some((k) => !ledgerColumns.includes(k));
@@ -214,6 +235,7 @@ function migrate(db, { settle = true } = {}) {
         .some((c) => c.name === "origin_json")) ||
     (exists("tg_students") && !exists("tg_transfer_baselines")) ||
     missingStatus ||
+    missingProfileDates ||
     missingMoney ||
     missingDefault ||
     oldLedger ||
@@ -307,7 +329,7 @@ function migrate(db, { settle = true } = {}) {
     }
     db.exec(SCHEMA);
     const additions = {
-      tg_students: { status: PROFILE_STATUS_COLUMN },
+      tg_students: { status: PROFILE_STATUS_COLUMN, ...PROFILE_DATE_COLUMNS },
       tg_audit: { origin_json: "TEXT NOT NULL DEFAULT ''" },
       tg_ledger: {
         actual_amount: "INTEGER",
@@ -389,6 +411,8 @@ function migrate(db, { settle = true } = {}) {
 module.exports = {
   TABLES,
   PROFILE_STATUSES,
+  PROFILE_DATE_COLUMNS,
+  normalizeProfileDates,
   migrate,
   upgradeLegacyBackup,
   simplifyBackup,
