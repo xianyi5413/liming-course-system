@@ -229,7 +229,8 @@ test('Edge student details reuse compact calendar, preserve filters and isolate 
   await c.evaluate('document.querySelector("#tg-query").value="合成同名";document.querySelector("#tg-query").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
   await c.click('.tg-student-row[data-student="1"] td:nth-child(2)');
   await c.waitFor('document.querySelector(".tg-history-body")?.textContent.includes("合成退款")');
-  assert.equal(await c.evaluate('document.querySelectorAll(".tg-student-detail-panel .metric").length'), 0);
+  assert.equal(await c.evaluate('document.querySelectorAll(".tg-student-detail-panel .metric").length'), 5);
+  assert.equal(await c.evaluate('Boolean(document.querySelector("[data-detail-mode=all]"))&&Boolean(document.querySelector("[data-detail-mode=range]"))&&!document.querySelector(".tg-statement-copy").disabled'), true);
   await c.click('.dialog-close');
   await c.evaluate(`document.querySelector('.tg-student-row[data-student="2"]').dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))`);
   await c.waitFor('document.querySelector(".tg-history-body")?.textContent.includes("合成充值")');
@@ -239,7 +240,9 @@ test('Edge student details reuse compact calendar, preserve filters and isolate 
   await c.click('.tg-profile-grade[data-id="1"]');
   assert.equal(await c.evaluate('Boolean(document.querySelector(".tg-form [name=grade]"))&&!document.querySelector(".tg-student-detail-panel")'), true);
   await c.click('[data-cancel]');
-  await c.click('.tg-edit-profile[data-id="1"]');
+  await c.click('.tg-student-row[data-student="1"] td:nth-child(2)');
+  await c.click('.tg-detail-edit');
+  assert.equal(await c.evaluate('Boolean(document.querySelector(".tg-form [name=notes]"))&&!document.querySelector(".tg-student-detail-panel")'), true);
   await c.evaluate('document.querySelector(".tg-form [name=notes]").value="合成编辑备注";document.querySelector(".tg-form").requestSubmit()');
   await c.waitFor('!document.querySelector(".tg-form")');
   await c.evaluate(`(()=>{const s=document.querySelector('.tg-profile-status[data-student="1"]');s.value="暂停";s.dispatchEvent(new Event("change"))})()`);
@@ -256,7 +259,12 @@ test('Edge readonly attendance and student detail respect independent global rea
   const b = await browserPage(t, 'BR', 'tgStudents');
   await b.click('.tg-student-row[data-student="1"]');
   await b.waitFor('document.querySelector(".tg-history-body")?.textContent.includes("合成退款")');
-  assert.equal(await b.evaluate('Boolean(document.querySelector(".tg-student-detail-panel input,.tg-student-detail-panel select"))'), false);
+  assert.equal(await b.evaluate('document.querySelectorAll(".tg-student-detail-panel .metric").length'), 5);
+  assert.equal(await b.evaluate('Boolean(document.querySelector(".tg-detail-edit"))'), false);
+  assert.equal(await b.evaluate('Boolean(document.querySelector("[data-detail-mode=all]"))&&Boolean(document.querySelector("[data-detail-mode=range]"))&&!document.querySelector(".tg-statement-copy").disabled'), true);
+  await b.click('[data-detail-mode="range"]');
+  await b.waitFor('document.querySelector(".tg-detail-content")?.dataset.loading==="false"');
+  assert.equal(await b.evaluate('document.querySelector(".tg-statement-copy").disabled'), false);
   await b.click('.dialog-close');
   assert.equal(await b.evaluate('[...document.querySelectorAll(".tg-profile-link,.tg-profile-status,#tg-new")].every(e=>e.disabled)'), true);
   assert.deepEqual([...c.exceptions, ...b.exceptions], []);

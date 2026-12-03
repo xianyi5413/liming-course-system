@@ -14358,8 +14358,6 @@ table.adaptive-table td.single-line-note,
 .tg-statement-range .date-range-picker { width: 100%; }
 .tg-statement-range .date-range-trigger { width: 100%; min-width: 0; }
 .tg-calendar-outside { opacity: .45; }
-.tg-statement-preview img { display: block; width: 100%; height: auto; }
-.tg-statement-preview .tg-actions { position: sticky; top: 0; padding: 6px 0; background: var(--panel); z-index: 1; }
 .tg-student-detail-panel .tg-detail-calendar { grid-auto-rows: 54px; gap: 4px; }
 .tg-student-detail-panel .tg-calendar-day { min-height: 0; padding: 4px 2px; gap: 2px; justify-content: center; }
 .tg-student-detail-panel .tg-detail-month { position: relative; margin: 0; }

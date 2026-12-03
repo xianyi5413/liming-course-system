@@ -170,11 +170,12 @@ window.TuoguanUI = (() => {
       "</div>"
     );
   }
-  function studentDetail(id, { showSummary = true } = {}) {
+  function studentDetail(id) {
     const host = root, owner = auth.user?.id, student = data.students.find(s => s.id === id);
     if (!student) return;
     activeDetail?.close();
-    let month = day.slice(0, 7), sequence = 0, controller, report = null, historyRecords = [], historyLoaded = false, fullHistory = false;
+    let month = today().slice(0, 7), sequence = 0, controller, report = null, historyRecords = [], historyLoaded = false, fullHistory = false;
+    let requestedRange = '', statementLoading = false, copying = false;
     const historyController = new AbortController();
     const fields = [
       ['期初实际/赠送余额', 'opening_actual', 'opening_gift'],
@@ -191,23 +192,24 @@ window.TuoguanUI = (() => {
     panel.classList.add('tg-student-detail-panel');
     content.innerHTML = '<div class="tg-actions tg-detail-student">' + renderStudentBadge(student) + renderGradeBadge(student.grade) +
       (canView('tgStudents') && !isReadonlyUser() ? '<button class="btn tg-detail-edit">编辑档案</button>' : '') + '</div>' +
-      (showSummary ? '<div class="tg-statement-controls"><div class="segmented"><button class="btn active" data-detail-mode="all">所有</button><button class="btn" data-detail-mode="range">指定日期</button></div><span class="tg-statement-range">' + dateRangePickerControl({scope:'tuoguan-statement',disabled:true}) + '</span><button class="btn primary tg-statement-copy" disabled>复制图片</button></div><div class="tg-statement-scope muted-tip"></div>' + metrics(fields.map(([label])=>[label,'—'])) + '<div class="tg-detail-notes muted-tip"></div>' : '') +
+      '<div class="tg-statement-controls"><div class="segmented"><button class="btn active" data-detail-mode="all">所有</button><button class="btn" data-detail-mode="range">指定日期</button></div><span class="tg-statement-range">' + dateRangePickerControl({scope:'tuoguan-statement',disabled:true}) + '</span><button class="btn primary tg-statement-copy" disabled>复制图片</button></div><div class="tg-statement-scope muted-tip"></div>' + metrics(fields.map(([label])=>[label,'—'])) + '<div class="tg-detail-notes muted-tip"></div>' +
       '<div class="tg-detail-month"><button class="date-range-nav" data-detail-step="-1" aria-label="上个月">‹</button><strong></strong><button class="date-range-nav" data-detail-step="1" aria-label="下个月">›</button><span class="tg-detail-loading" role="status" aria-live="polite"></span><p class="tg-detail-error" role="alert"></p></div>' +
       monthCalendar(month,()=> '') + '<div class="tg-calendar-legend">' + statuses.filter(s=>s!=='不适用').map(badge).join('') +
-      '</div><section class="tg-history"><div class="tg-actions"><h3>充值记录</h3>' + (showSummary ? '<button class="btn tg-history-toggle">查看全部历史</button>' : '') + '</div><div class="tg-history-body">正在加载…</div></section>';
+      '</div><section class="tg-history"><div class="tg-actions"><h3>充值记录</h3><button class="btn tg-history-toggle">查看全部历史</button></div><div class="tg-history-body">正在加载…</div></section>';
     const grid = content.querySelector('.tg-detail-calendar'), title = content.querySelector('.tg-detail-month strong'), error = content.querySelector('[role=alert]'), loading = content.querySelector('[role=status]'), copy = content.querySelector('.tg-statement-copy');
     const current = () => dialog.element.isConnected && activeDetail === dialog && host === root && owner === auth.user?.id;
     content.querySelector('.tg-detail-edit')?.addEventListener('click',()=> { dialog.close(); profileForm(data.students.find(s=>s.id===id) || student); });
-    function busy(value) { content.dataset.loading=String(value); content.setAttribute('aria-busy',String(value)); loading.textContent=value?'…':''; if(copy)copy.disabled=value || !report || report.range.empty; }
+    function updateCopyButton() { copy.disabled=statementLoading || copying || !report || report.range.empty; }
+    function busy(value) { statementLoading=value;content.dataset.loading=String(value);content.setAttribute('aria-busy',String(value));loading.textContent=value?'…':'';updateCopyButton(); }
     function renderHistory() {
-      const rows = fullHistory || !showSummary ? historyRecords : (report?.records || []);
-      content.querySelector('.tg-history h3').textContent = showSummary && !fullHistory ? '期间充值记录' : '历史充值记录';
+      const rows = fullHistory ? historyRecords : (report?.records || []);
+      content.querySelector('.tg-history h3').textContent = fullHistory ? '历史充值记录' : '期间充值记录';
       content.querySelector('.tg-history-body').innerHTML = rows.length ? table(['日期','类型','实际/赠送金额','支付方式','备注'], rows.map(r=>tr([esc(r.date),esc(r.kind),'<span class="money-pair">'+actualGiftMarkup((r.actual_amount??r.amount)/100,(r.gift_amount||0)/100)+'</span>',esc(r.method),esc(r.notes)]))) : '暂无充值记录';
     }
     function renderCalendar(snapshot, wanted) {
       const byDate = new Map(snapshot.attendance.map(r=>[r.date,r]));
       const html=monthCalendar(wanted,(date,n)=> {
-        const inside=!showSummary || (report && !report.range.empty && date>=report.range.start && date<=report.range.end);
+        const inside=report && !report.range.empty && date>=report.range.start && date<=report.range.end;
         const record=inside?byDate.get(date):null, status=record?.status==='停课'?'放假':record?.status;
         const tone=status==='不适用'?null:statusTone(status);
         const hint=!inside?'不在账单范围内':record?[record.status,record.raw_status,record.notes].filter(Boolean).join(' · '):'无已保存考勤';
@@ -217,14 +219,10 @@ window.TuoguanUI = (() => {
       const scroll=panel.scrollTop;
       grid.replaceChildren(...template.content.querySelector('.tg-detail-calendar').childNodes);
       const [year,m]=wanted.split('-').map(Number); title.textContent=year+'年'+m+'月'; content.dataset.month=wanted; panel.scrollTop=scroll;
-      content.querySelectorAll('[data-detail-step]').forEach(b=> {b.disabled=showSummary && (!report?.months?.length || !report.months.includes(offsetMonth(wanted+'-01',Number(b.dataset.detailStep)).slice(0,7)));});
+      content.querySelectorAll('[data-detail-step]').forEach(b=> {b.disabled=!report?.months?.length || !report.months.includes(offsetMonth(wanted+'-01',Number(b.dataset.detailStep)).slice(0,7));});
     }
-    async function loadMonth(wanted) {
-      if(showSummary) { if(report?.months.includes(wanted)){month=wanted;renderCalendar(report,month);} return; }
-      const request=++sequence; controller?.abort();controller=new AbortController();busy(true);error.textContent='';
-      try {const next=await api('student-detail?student_id='+id+'&month='+wanted,undefined,controller.signal); if(current()&&request===sequence){month=wanted;renderCalendar(next,month);}}
-      catch(e){if(current()&&request===sequence)error.textContent=e.message;}
-      finally{if(current()&&request===sequence)busy(false);}
+    function loadMonth(wanted) {
+      if(report?.months.includes(wanted)){month=wanted;renderCalendar(report,month);}
     }
     for(const b of content.querySelectorAll('[data-detail-step]'))b.onclick=()=>loadMonth(offsetMonth(month+'-01',Number(b.dataset.detailStep)).slice(0,7));
     let mode='all',start='',end='';
@@ -234,44 +232,51 @@ window.TuoguanUI = (() => {
       bindDateRangePickerControls(content);
     }
     async function loadStatement() {
+      const params=new URLSearchParams({student_id:id,mode,...(mode==='range'?{start,end}:{})}).toString();
+      if(params===requestedRange)return;
+      requestedRange=params;
       const request=++sequence;controller?.abort();controller=new AbortController();busy(true);error.textContent='';
       try {
-        const next=await api('student-statement?'+new URLSearchParams({student_id:id,mode,start,end}),undefined,controller.signal);
+        const next=await api('student-statement?'+params,undefined,controller.signal);
         if(!current()||request!==sequence)return;
         report=next; content.dataset.rangeStart=next.range.start;content.dataset.rangeEnd=next.range.end;
         const a=next.summary || {};
         content.querySelectorAll('.metric-value').forEach((node,index)=>{const[,actual,gift]=fields[index];node.classList.toggle('money-pair',Boolean(gift));node.classList.toggle('negative-text',!gift&&a[actual]<0);node.innerHTML=gift?actualGiftMarkup(a[actual]/100,a[gift]/100):esc(money(a[actual]));});
         content.querySelector('.tg-statement-scope').textContent=next.range.empty?'暂无可确定的托管日期':next.range.start+' 至 '+next.range.end+' · '+(next.grades?.join('、')||next.student.grade);
         content.querySelector('.tg-detail-notes').textContent=[a.refund?'期间退款 '+money(a.refund):'',a.unpaid_balance?'期末欠费 '+money(a.unpaid_balance):'',a.prior_debt_gift_offset?'赠送抵扣此前欠费 '+money(a.prior_debt_gift_offset):'',a.adjustment?'期间账户调整 '+money(a.adjustment):''].filter(Boolean).join('；');
-        if(!next.months.includes(month))month=next.months.at(-1)||day.slice(0,7);
+        if(!next.months.includes(month))month=next.months.at(-1)||today().slice(0,7);
         renderCalendar(next,month);renderHistory();
-      }catch(e){if(current()&&request===sequence){report=null;error.textContent=e.message;}}
+      }catch(e){if(current()&&request===sequence){requestedRange='';report=null;error.textContent=e.message;}}
       finally{if(current()&&request===sequence)busy(false);}
     }
-    dialog.applyRange=async (a,b)=>{if(!current()||!showSummary)return;mode='range';start=a;end=b;renderRangeControl();await loadStatement();};
-    if(showSummary) {
-      for(const b of content.querySelectorAll('[data-detail-mode]'))b.onclick=()=>{mode=b.dataset.detailMode;if(mode==='range'&&(!start||!end)){start=report?.range.start||month+'-01';end=report?.range.end||today();}renderRangeControl();loadStatement();};
-      content.querySelector('.tg-history-toggle').onclick=async e=>{
-        if(!fullHistory&&!historyLoaded){try{const result=await api('student-history?student_id='+id,undefined,historyController.signal);if(!current())return;historyRecords=result.records;historyLoaded=true;}catch(err){if(current())error.textContent=err.message;return;}}
-        if(!current())return;fullHistory=!fullHistory;e.target.textContent=fullHistory?'仅看期间记录':'查看全部历史';renderHistory();
-      };
-      copy.onclick=()=>{if(!copy.disabled&&report)TuoguanStatement.preview(report);};
-      renderRangeControl();loadStatement();
-    } else {
-      renderCalendar({attendance:data.attendance.filter(r=>r.student_id===id)},month);busy(false);
-      api('student-history?student_id='+id,undefined,historyController.signal).then(({records})=>{if(current()){historyRecords=records;renderHistory();}}).catch(e=>{if(current())error.textContent=e.message;});
-    }
+    dialog.applyRange=async (a,b)=>{if(!current())return;mode='range';start=a;end=b;renderRangeControl();await loadStatement();};
+    for(const b of content.querySelectorAll('[data-detail-mode]'))b.onclick=()=>{mode=b.dataset.detailMode;if(mode==='range'&&(!start||!end)){start=report?.range.start||month+'-01';end=report?.range.end||today();}renderRangeControl();loadStatement();};
+    content.querySelector('.tg-history-toggle').onclick=async e=>{
+      const button=e.currentTarget;button.disabled=true;
+      try {
+        if(!fullHistory&&!historyLoaded){const result=await api('student-history?student_id='+id,undefined,historyController.signal);if(!current())return;historyRecords=result.records;historyLoaded=true;}
+        if(!current())return;fullHistory=!fullHistory;button.textContent=fullHistory?'仅看期间记录':'查看全部历史';renderHistory();
+      }catch(err){if(current())error.textContent=err.message;}
+      finally{if(current())button.disabled=false;}
+    };
+    copy.onclick=async()=>{
+      if(copy.disabled||!report)return;
+      copying=true;updateCopyButton();
+      try{await TuoguanStatement.copy(report,{signal:historyController.signal,isCurrent:current});}
+      finally{copying=false;if(current())updateCopyButton();}
+    };
+    renderRangeControl();loadStatement();
   }
-  function bindStudentDetails(body, selector, options) {
+  function bindStudentDetails(body, selector) {
     body.querySelectorAll(selector).forEach((row) => {
       row.onclick = (e) => {
         if (!e.target.closest("button,a,input,select,textarea,.custom-select"))
-          studentDetail(Number(row.dataset.student), options);
+          studentDetail(Number(row.dataset.student));
       };
       row.onkeydown = (e) => {
         if (e.target === row && ["Enter", " "].includes(e.key)) {
           e.preventDefault();
-          studentDetail(Number(row.dataset.student), options);
+          studentDetail(Number(row.dataset.student));
         }
       };
     });
@@ -1709,7 +1714,7 @@ window.TuoguanUI = (() => {
       event.stopPropagation();
       profileDateForm(data.students.find(s => s.id === Number(button.dataset.id)), button.dataset.field);
     });
-    bindStudentDetails(body, ".tg-student-row", { showSummary: false });
+    bindStudentDetails(body, ".tg-student-row");
   }
   function moneyForm(record = null) {
     if (isReadonlyUser()) return;
@@ -2047,7 +2052,7 @@ window.TuoguanUI = (() => {
           ),
         ),
       );
-    bindStudentDetails(body, ".tg-fee-row", { showSummary: true });
+    bindStudentDetails(body, ".tg-fee-row");
   }
   function draw() {
     if (!root?.isConnected) return;

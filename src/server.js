@@ -57,7 +57,7 @@ const publicDir = path.join(rootDir, "public");
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(rootDir, "data"));
 const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "liming-local.sqlite"));
 const port = Number(process.env.PORT || 5177);
-const APP_VERSION = process.env.APP_VERSION || "20261203-range-statement";
+const APP_VERSION = process.env.APP_VERSION || "20261203-unified-detail-copy";
 function gitInfo(...args) {
   try { return execFileSync('git', args, { cwd: rootDir, encoding:'utf8', windowsHide:true, timeout:2000, stdio:['ignore','pipe','ignore'] }).trim(); }
   catch { return ''; }
@@ -12256,7 +12256,7 @@ async function handleApi(req, res, url) {
     if (!required && !transfer && !['snapshot','student-history','student-detail','student-statement'].includes(action)) return sendError(res,404,'不支持的托管操作');
     try {
       if(req.method==='GET' && action==='student-statement') {
-        if(!has('tgSummary')) return sendError(res,403,'无托管账单查看权限');
+        if(!has('tgStudents') && !has('tgSummary')) return sendError(res,403,'无托管账单查看权限');
         return sendJson(res,tuoguanStore.studentStatement(Number(url.searchParams.get('student_id')),{mode:url.searchParams.get('mode') || 'all',start:url.searchParams.get('start') || '',end:url.searchParams.get('end') || ''}));
       }
       if(req.method==='GET' && action==='participants') return sendJson(res,tuoguanStore.participationSnapshot(url.searchParams.get('month')));

@@ -1,5 +1,59 @@
 # 托管签到、区间账单与档案日期实施记录
 
+## 2026-12-03 统一详情与一键复制图片
+
+完成时间：2026-12-03 14:57（北京时间）；版本 `20261203-unified-detail-copy`，分支 `feature/tuoguan-unified-detail-direct-copy`。本节覆盖下方历史记录中的简化学生详情、分张预览与自动下载流程，日期范围和账户结算口径继续沿用。
+
+### 起点及实现
+
+开发起点为 `238de0ade763330b58ef760470fd19d4e3255459`，工作区干净；fetch确认远端main仍是 `ef7dce9`，尚未包含上一轮功能，因此继续从最新有效功能分支开发。本地5177原PID为65220，运行上一轮版本与提交；启动日志核实CWD为本项目、实际数据库为 `data/liming-local.sqlite`。修改前做SQLite在线备份及52张表内容摘要，未覆盖用户近期业务。
+
+托管学生与托管费用统一调用唯一的 `studentDetail(id)`，删去 `showSummary`、学生简化详情分支及其前端单月请求；保留其他调用可能使用的服务端 `student-detail`。费用卡片、日期范围、历史充值和日历完全共用。日历初始月份不再依赖外层页面筛选；范围仍默认真实全部历史，切月不重新查询账单。同参数请求去重，历史读取防重复，原序号与AbortController继续保护切换和关闭。
+
+单生账单服务端条件为 `tgStudents || tgSummary`。仅拥有前者仍不能进入费用页面或读取整页费用汇总，也不能修改充值、退款、收费规则。编辑档案仍要求 `tgStudents`且非只读；只读用户可以查看与复制已授权账单。无新增按钮权限、权限树或默认角色修改。
+
+### 直接复制及限制
+
+保留原Canvas排版函数、金额、配色和逐月日历；把全部资金记录及月份合为一张连续图片。删除仅供托管使用的 `preview/pages/canvases` 入口、上一张／下一张／下载按钮及两条预览CSS。共享 `canvasBlob()`继续复用，其他页面的 `copyOrDownloadCanvasPng()`未修改。
+
+点击时立即复制已加载数据快照，并同步调用 `navigator.clipboard.write()`；ClipboardItem接收PNG的Promise，在异步转换前启动写入，尽量保留点击授权。按钮在复制期间禁用，加载期间不能复制旧账单；完成后依据当前加载状态恢复按钮。详情关闭中止生成、释放Canvas并抑制过期提示，不保存临时图片、不上传第三方。
+
+一张图固定逻辑宽1160px，逻辑高度上限12000px；物理边长不超过16384px，面积不超过16Mi像素，PNG不超过16MiB。按设备倍率在1至2之间适配，完整保留内容。这些是应用保护阈值，不是对所有浏览器最大能力的承诺。超限仅提示“图片过长，请缩小日期范围后复制”，没有截断或多图剪贴板假设。
+
+成功仅提示“图片已复制”；一般失败为“图片复制失败，请重试”，不支持为“当前浏览器不支持图片复制”。不出现预览、alert、confirm、新标签页或自动下载，原详情、当前范围与浏览月份不变。
+
+### 验证及兼容
+
+本轮仅运行受影响的定向用例，未重跑上一轮88项或全部Excel恢复。无数据库、账户回放、收费、考勤、参与周期或档案字段修改；检查Excel仍v15、文本仍v7，五页权限配置保持。业务写入测试全部使用隔离数据库，合成图片及真实库备份均保留在Git忽略目录。
+
+7个独立定向用例通过，未解决失败0，其中6个Edge用例；复测不重复计数。实际命令：
+
+```powershell
+node --test --test-name-pattern='statement API' tests/tuoguan_statement.test.js
+node --test --test-concurrency=1 --test-name-pattern='Edge six' tests/tuoguan_profile_dates.test.js
+node --test --test-concurrency=1 --test-name-pattern='Edge student details reuse|Edge readonly attendance' tests/tuoguan_detail_permission_status.test.js
+$env:TEST_ARTIFACT_DIR=Join-Path (Get-Location) '.tuoguan-local/unified-detail-copy'
+node --test --test-concurrency=1 --test-name-pattern='Edge statement ranges|Edge unified detail|Edge direct PNG' tests/tuoguan_matrix_table_refine.test.js
+node --test --test-concurrency=1 --test-name-pattern='Edge unified detail' tests/tuoguan_matrix_table_refine.test.js
+node .tuoguan-local/unified-detail-copy/local-check.cjs before
+node .tuoguan-local/unified-detail-copy/local-check.cjs after
+git diff --check
+```
+
+另对7个修改的JavaScript文件执行 `node --check`。API用例覆盖8种账号组合、同名ID、完整金额一致、整页汇总和写接口越权阻止、权限及业务数据不变。Edge覆盖两入口同学生同范围的结构／金额／充值／日历一致，Enter、筛选、年级／状态／日期编辑、编辑档案入口及只读边界。
+
+复制验收真实调用Edge原生剪贴板并读回有效PNG。合成55条资金记录和12个月日历完整合为一张，校验姓名、范围、退款、负数和月份顺序；超尺寸、超文件大小、转换失败、权限不足和不支持均只Toast。检查复制时切范围、重复点击、关闭释放Canvas，无第二弹窗、下载、新标签或alert／confirm。原共享复制工具成功及下载回退仍正常；合成PNG、1440／390px明暗截图已人工查看。
+
+首轮两个Edge用例通过，统一详情用例因夹具假设失败：学生页没有月份筛选，异步行加载需等待，自动列宽类存在瞬态差异。修正夹具后只复测该用例通过，没有为测试绕过产品权限。提交前真实库52张表摘要一致，完整性正常、外键错误0；启动后的运行核对见交付报告。
+
+### 修改文件与后续
+
+主要源码为 `public/tuoguan.js`、`public/tuoguan-statement.js`、`public/styles.css`、`public/index.html`、`src/server.js`；更新对应API及Edge测试。没有新依赖或第二套详情、金额、截图算法。
+
+统一详情减少功能差异和维护分支，一键复制省去预览后的第二次点击。长图仍受设备及剪贴板能力限制，用户可缩小范围。后续仅需根据真实使用反馈调整长图阈值；暂不需要新增截图框架、逐按钮权限或自动发送家长功能。未部署正式服务器，也未测试实际微信发送。
+
+## 2026-12-03 14:28 首次实现（历史记录）
+
 完成时间：2026-12-03 14:28（北京时间）。版本 `20261203-range-statement`；分支 `feature/tuoguan-range-statement-matrix-refine`。
 
 ## 起点、数据与运行环境

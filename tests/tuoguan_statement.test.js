@@ -98,31 +98,55 @@ test('range validation rejects invalid/reversed dates and missing students', t =
   assert.throws(()=>f.store.studentStatement(1,{mode:'forged'}),e=>e.status===400);
 });
 
-test('statement API permits summary readers including readonly, blocks other pages and never writes account evidence', async t => {
+test('statement API permits student or summary readers while preserving page, write and readonly boundaries', async t => {
   const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
   const {spawn,spawnSync}=require('node:child_process'),{freePort}=require('./helpers/chrome_cdp');
   const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tg-statement-api-')),port=await freePort();
   const env={...process.env,DATA_DIR:dir,DB_PATH:path.join(dir,'fixture.sqlite'),PORT:String(port),HOST:'127.0.0.1',SESSION_COOKIE_SECURE:'false'};
   const init=spawnSync(process.execPath,['src/server.js','--init-db'],{cwd:root,env,encoding:'utf8',windowsHide:true});assert.equal(init.status,0,init.stderr);
   const db=new DatabaseSync(env.DB_PATH),store=TG.createStore(db);
-  store.mutate('student',{name:'接口合成',grade:'初一',start_date:'2026-01-01',request_id:crypto.randomUUID()},'合成');
-  for(const [username,page,readonly] of [['summary','tgSummary',0],['readonly','tgSummary',1],['students','tgStudents',0],['attendance','tgAttendance',0],['ledger','tgLedger',0],['none','dashboard',0]]){
+  const mutate=(action,body)=>store.mutate(action,{...body,request_id:crypto.randomUUID()},'合成');
+  mutate('student',{name:'接口合成',grade:'初一',start_date:'2026-01-01'});
+  mutate('student',{name:'接口合成',grade:'初二',start_date:'2026-01-01'});
+  mutate('money',{student_id:1,date:'2026-01-01',kind:'充值',actual_amount:10000,gift_amount:2000,method:'微信'});
+  mutate('attendance',{date:'2026-01-02',rows:[{student_id:1,status:'出勤',version:0}]});
+  const roles=[['summary',['tgSummary'],0],['students',['tgStudents'],0],['both',['tgStudents','tgSummary'],0],['readonly',['tgSummary'],1],['readonlyStudents',['tgStudents'],1],['attendance',['tgAttendance'],0],['ledger',['tgLedger'],0],['none',['dashboard'],0]];
+  for(const [username,pages,readonly] of roles){
     const code='fixture_'+username;
     db.prepare('INSERT INTO roles(code,name,readonly) VALUES(?,?,?)').run(code,code,readonly);
-    db.prepare('INSERT INTO role_permissions(role_code,permission_key,enabled) VALUES(?,?,1)').run(code,page);
+    for(const page of pages)db.prepare('INSERT INTO role_permissions(role_code,permission_key,enabled) VALUES(?,?,1)').run(code,page);
     db.prepare("INSERT INTO users(username,display_name,role,password_hash) SELECT ?,?,?,password_hash FROM users WHERE username='boss'").run(username,username,code);
   }
-  const evidence=()=>JSON.stringify(['tg_students','tg_periods','tg_attendance','tg_ledger','tg_audit','tg_requests'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
+  const evidence=()=>JSON.stringify(['tg_students','tg_periods','tg_attendance','tg_ledger','tg_rules','tg_audit','tg_requests','roles','role_permissions','user_page_permissions'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all()));
   const server=spawn(process.execPath,['src/server.js'],{cwd:root,env,windowsHide:true,stdio:'ignore'});
   t.after(async()=>{if(server.exitCode==null){const end=new Promise(r=>server.once('exit',r));server.kill();await end;}db.close();});
   for(let i=0;i<150;i++){try{if((await fetch(`http://127.0.0.1:${port}/api/version`)).ok)break;}catch{}await new Promise(r=>setTimeout(r,50));}
   const before=evidence();
-  for(const username of ['summary','readonly','students','attendance','ledger','none']){
+  const expected=store.studentStatement(1,{mode:'range',start:'2026-01-01',end:'2026-02-01'});
+  assert.equal(expected.summary.fee,5000);assert.equal(expected.summary.actual_recharge,10000);assert.equal(expected.summary.gift_recharge,2000);
+  for(const [username,pages,readonly] of roles){
     const login=await fetch(`http://127.0.0.1:${port}/api/auth/login`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username,password:'123456'})});assert.equal(login.status,200);
     const cookie=login.headers.get('set-cookie').split(';')[0];
-    const result=await fetch(`http://127.0.0.1:${port}/api/tuoguan/student-statement?student_id=1&mode=range&start=2026-01-01&end=2026-02-01&summary=1&page=tgSummary`,{headers:{cookie}});
-    assert.equal(result.status,['summary','readonly'].includes(username)?200:403,username);
-    if(result.status===200){const body=await result.json();assert.equal(body.student.name,'接口合成');assert.deepEqual(body.months,['2026-01','2026-02']);assert.equal(body.summary.fee,0);}
+    const request=(route,body)=>fetch(`http://127.0.0.1:${port}/api/tuoguan/`+route,{method:body?'POST':'GET',headers:{cookie,'content-type':'application/json'},body:body?JSON.stringify({...body,request_id:crypto.randomUUID()}):undefined});
+    const canRead=pages.some(p=>['tgStudents','tgSummary'].includes(p));
+    const result=await request('student-statement?student_id=1&mode=range&start=2026-01-01&end=2026-02-01&summary=1&page=tgSummary');
+    assert.equal(result.status,canRead?200:403,username);
+    if(canRead){
+      assert.deepEqual(await result.json(),JSON.parse(JSON.stringify(expected)),username);
+      const other=await request('student-statement?student_id=2&mode=range&start=2026-01-01&end=2026-02-01');assert.equal(other.status,200);
+      const detail=await other.json();assert.equal(detail.student.id,2);assert.equal(detail.summary.fee,0);assert.equal(detail.records.length,0);
+      assert.equal((await request('student-statement?student_id=999&mode=all')).status,404);
+      assert.equal((await request('student-statement?mode=all')).status,404);
+    }
+    // Reading a single statement does not grant the other page or full financial snapshots.
+    for(const page of ['tgStudents','tgSummary','tgLedger','tgSettings'])assert.equal((await request('snapshot?month=2026-01&view='+page)).status,pages.includes(page)?200:403,username+':'+page);
+    if(!pages.includes('tgLedger'))for(const action of ['money','money-edit','money-delete'])assert.equal((await request(action,{page:'tgSummary',student_id:1,actual_amount:1})).status,403,username+':'+action);
+    assert.equal((await request('rule',{page:'tgStudents'})).status,403,username+':rule');
+    if(readonly||!pages.includes('tgStudents'))assert.equal((await request('student',{id:1,version:1,name:'不应修改',grade:'初一',page:'tgStudents'})).status,403,username+':student');
+    if(readonly)for(const action of ['attendance','period','calendar'])assert.equal((await request(action,{student_id:1,page:'tgStudents'})).status,403,username+':'+action);
   }
   assert.equal(evidence(),before);
+  assert.equal(require('../src/excel/full_backup').FORMAT_VERSION,15);
+  assert.match(fs.readFileSync(path.join(root,'src/domain/tuoguan_transfer.js'),'utf8'),/const VERSION = 7;/);
+  assert.deepEqual(require('../src/domain/tuoguan_permissions').pages,['tgAttendance','tgStudents','tgLedger','tgSummary','tgSettings']);
 });

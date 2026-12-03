@@ -1,5 +1,8 @@
 /* Read-only presentation of one server-calculated custody statement. */
 window.TuoguanStatement = (() => {
+  // Product safeguards for a readable single image, not browser maximum sizes.
+  const WIDTH = 1160, MAX_HEIGHT = 12000, MAX_EDGE = 16384, MAX_PIXELS = 16 * 1024 * 1024, MAX_BYTES = 16 * 1024 * 1024;
+  const tooLong = () => Object.assign(new Error('图片过长，请缩小日期范围后复制'), { code: 'IMAGE_TOO_LONG' });
   const money = cents => formatMoney(Number(cents || 0) / 100);
   const pair = (label, actual, gift) => ({ label, value: formatActualGift(actual / 100, gift / 100), parts: [actual / 100, gift / 100] });
   function cards(s) {
@@ -11,17 +14,18 @@ window.TuoguanStatement = (() => {
     const [y,m]=month.split('-').map(Number), first=(new Date(Date.UTC(y,m-1,1)).getUTCDay()+6)%7, days=new Date(Date.UTC(y,m,0)).getUTCDate();
     return {first,days,height:66+Math.ceil((first+days)/7)*60};
   }
-  function pages(report) {
-    if(report.range.empty || !report.summary)return [];
+  function layout(report) {
+    if(report.range.empty || !report.summary)return null;
     const note=[report.summary.unpaid_balance?'期末欠费 '+money(report.summary.unpaid_balance):'',report.summary.prior_debt_gift_offset?'赠送抵扣此前欠费 '+money(report.summary.prior_debt_gift_offset):'',report.summary.adjustment?'期间账户调整 '+money(report.summary.adjustment):''].filter(Boolean).join('；');
     const blocks=[{type:'metrics',height:100+(note?26:0),note}];
     const records=report.records || [];
-    for(let i=0;i<Math.max(1,records.length);i+=24)blocks.push({type:'funds',rows:records.slice(i,i+24),continued:i>0,height:78+Math.max(1,Math.min(24,records.length-i))*38});
+    blocks.push({type:'funds',rows:records,height:78+Math.max(1,records.length)*38});
     for(const month of report.months)blocks.push({type:'month',month,height:calendarInfo(month).height});
-    const maxHeight=2600, result=[];
-    let current={blocks:[],height:148};
-    for(const block of blocks){if(current.blocks.length&&current.height+block.height+32>maxHeight){result.push(current);current={blocks:[],height:148};}current.blocks.push(block);current.height+=block.height;}
-    result.push(current);return result.map(p=>({...p,height:p.height+32}));
+    const height=180+blocks.reduce((sum,block)=>sum+block.height,0);
+    if(height>MAX_HEIGHT)throw tooLong();
+    const ratio=Math.min(Math.max(1,window.devicePixelRatio||1),2,MAX_EDGE/Math.max(WIDTH,height),Math.sqrt(MAX_PIXELS/(WIDTH*height)));
+    if(ratio<1)throw tooLong();
+    return {blocks,height,ratio};
   }
   function drawCalendar(ctx, colors, report, month, y) {
     const {first,days,height}=calendarInfo(month), x=56, w=1048/7, byDate=new Map(report.attendance.map(r=>[r.date,r]));
@@ -38,40 +42,63 @@ window.TuoguanStatement = (() => {
     }
     return height;
   }
-  function canvas(report, page, index, count) {
+  function canvas(report, page=layout(report)) {
     // Shared shot palette stays readable independently of the application's theme.
-    const colors=courseNoticeShotPalette(), {canvas,ctx}=setupShotCanvas(1160,page.height,colors,Math.min(2,window.devicePixelRatio||1)), x=56,width=1048;
+    const colors=courseNoticeShotPalette(), {canvas,ctx}=setupShotCanvas(WIDTH,page.height,colors,page.ratio), x=56,width=1048;
     ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=colors.brandDark;ctx.font='800 26px Microsoft YaHei';ctx.fillText('黎明教育 · 托管费用核对单',580,62);
     ctx.font='15px Microsoft YaHei';ctx.fillStyle=colors.muted;
     const grade=report.grades.length?report.grades.join('、'):'当前年级 '+report.student.grade;
     ctx.fillText('学生：'+report.student.name+' / 年级：'+grade,580,90,width);
     const generated=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium'}).format(new Date());
-    ctx.fillText(report.range.start+' 至 '+report.range.end+' / 生成：'+generated+' / 第'+(index+1)+'/'+count+'张',580,116,width);
+    ctx.fillText(report.range.start+' 至 '+report.range.end+' / 生成：'+generated,580,116,width);
     let y=148;
     for(const block of page.blocks){
       if(block.type==='metrics'){
         drawShotMetricCards(ctx,colors,cards(report.summary),x,y,width);
         if(block.note){ctx.fillStyle=colors.muted;ctx.textAlign='left';ctx.font='14px Microsoft YaHei';ctx.fillText(block.note,x,y+102,width);}
       } else if(block.type==='funds'){
-        drawShotSectionTitle(ctx,colors,'期间充值与退款'+(block.continued?'（续）':''),x,y+22,width);
+        drawShotSectionTitle(ctx,colors,'期间充值与退款',x,y+22,width);
         drawShotTable(ctx,colors,[{label:'日期',value:r=>r.date},{label:'类型',value:r=>r.kind},{label:'实际/赠送金额',value:r=>formatActualGift(r.actual_amount/100,r.gift_amount/100),parts:r=>[{value:money(r.actual_amount),negative:r.actual_amount<0},{value:'/'},{value:money(r.gift_amount),negative:r.gift_amount<0}]},{label:'支付方式',value:r=>r.method||'-'}],block.rows,x,y+38,[190,120,430,308],{rowHeight:38,headHeight:40,emptyText:'期间暂无充值记录',fullText:true});
       } else drawCalendar(ctx,colors,report,block.month,y);
       y+=block.height;
     }
     return canvas;
   }
-  function preview(report) {
-    const snapshot=structuredClone(report), plan=pages(snapshot);
-    if(!plan.length)return showToast('暂无可生成的托管账单');
-    const dialog=CourseDetails.dialog('托管账单图片', '<div class="tg-statement-preview"><p class="tg-statement-page-label"></p><div class="tg-actions"><button class="btn" data-shot-prev>上一张</button><button class="btn" data-shot-next>下一张</button><button class="btn primary tg-statement-preview-copy">复制本张</button><button class="btn" data-shot-download>下载本张</button></div><img alt="托管费用核对单预览"></div>');
-    let index=0,current;
-    const el=dialog.element;
-    const filename=()=> '黎明教育_'+imageFilenamePart(snapshot.student.name)+'_'+snapshot.range.start+'_'+snapshot.range.end+'_托管账单_'+(index+1)+'.png';
-    function render(){current=canvas(snapshot,plan[index],index,plan.length);el.querySelector('img').src=current.toDataURL();el.querySelector('.tg-statement-page-label').textContent='第 '+(index+1)+' / '+plan.length+' 张'+(plan.length>1?'，请逐张复制或下载，内容未截断。':'');el.querySelector('[data-shot-prev]').disabled=index===0;el.querySelector('[data-shot-next]').disabled=index===plan.length-1;}
-    el.querySelector('[data-shot-prev]').onclick=()=>{index--;render();};el.querySelector('[data-shot-next]').onclick=()=>{index++;render();};
-    el.querySelector('.tg-statement-preview-copy').onclick=async e=>{const button=e.currentTarget;button.disabled=true;try{await copyOrDownloadCanvasPng(current,filename());}catch(error){showToast(error.message,'error');}finally{button.disabled=false;}};
-    el.querySelector('[data-shot-download]').onclick=async()=>{await downloadCanvasPng(current,filename());showToast('图片已下载');};
-    render();
+  async function copy(report, {signal,isCurrent=()=>true}={}) {
+    let bitmap, imageError, finished=false;
+    const active=()=>!finished&&!signal?.aborted&&isCurrent();
+    const release=()=>{if(bitmap){bitmap.width=bitmap.height=1;bitmap=null;}};
+    if(!active())return false;
+    if(!navigator.clipboard?.write || typeof ClipboardItem==='undefined' || ClipboardItem.supports?.('image/png')===false){
+      showToast('当前浏览器不支持图片复制','error');return false;
+    }
+    try {
+      const snapshot=structuredClone(report),plan=layout(snapshot);
+      if(!plan)throw new Error('没有账单数据');
+      signal?.addEventListener('abort',release,{once:true});
+      // Pass a promised PNG to ClipboardItem so write() starts in the click's
+      // activation, before asynchronous Canvas conversion finishes.
+      const png=Promise.resolve().then(async()=>{
+        if(!active())throw new DOMException('已关闭详情','AbortError');
+        bitmap=canvas(snapshot,plan);
+        try {
+          const blob=await canvasBlob(bitmap);
+          if(!active())throw new DOMException('已关闭详情','AbortError');
+          if(blob.size>MAX_BYTES)throw tooLong();
+          return blob;
+        } finally { release(); }
+      }).catch(error=>{imageError=error;throw error;});
+      // A browser may reject write() without consuming the promised image.
+      png.catch(()=>{});
+      await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+      if(active())showToast('图片已复制');
+      return true;
+    } catch(error) {
+      if(active())showToast((imageError||error).code==='IMAGE_TOO_LONG'?'图片过长，请缩小日期范围后复制':'图片复制失败，请重试','error');
+      return false;
+    } finally {
+      finished=true;release();signal?.removeEventListener('abort',release);
+    }
   }
-  return { pages, canvas, preview, canvases:report=>{const plan=pages(report);return plan.map((p,i)=>canvas(report,p,i,plan.length));} };
+  return { layout, canvas, copy };
 })();
