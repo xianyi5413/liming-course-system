@@ -6,7 +6,7 @@ const { spawnSync } = require("node:child_process");
 const { DatabaseSync } = require("node:sqlite");
 const { after, before, test } = require("node:test");
 const { exportFullData, restoreFullData, verifyFullData } = require("../src/excel/full_backup");
-const { readZip } = require("../src/excel/xlsx_codec");
+const { readZip, createWorkbook, parseWorkbook, validateWorkbookStructure, crc32, sanitizeCellText } = require("../src/excel/xlsx_codec");
 
 const root = path.resolve(__dirname, "..");
 let tempRoot; let source; let target; let withLogs; let withoutLogs;
@@ -50,4 +50,32 @@ test("optimized workbook restores completely and can be verified again", () => {
   const restored = path.join(tempRoot, "restored.xlsx"); exportFullData({ dbPath: target, outputPath: restored, appVersion: "test", includeOperationLogs: true });
   const first = verifyFullData(withLogs); const second = verifyFullData(restored);
   for (const table of ["lessons", "recharge_records", "student_grade_stages", "teacher_salary_rules", "operation_logs"]) assert.equal(second.data[table].length, first.data[table].length, table);
+});
+
+test("shared strings deduplicate across sheets without changing text, types, blanks or styles", () => {
+  const repeated = '同名档案 & <说明> "双引号"\'单引号\' 😀';
+  const rows = [['字段', '金额', '空白'], [repeated, 123.456789, ''], ['  首尾空格\t\r\n', -0.25, '00123'], [repeated, 0, '=SUM(A1:A2)']];
+  const bytes = createWorkbook([{ name: '可见表', rows, numberFormatColumns: [1] }, { name: '__隐藏恢复表', state: 'veryHidden', rows }]);
+  const result = validateWorkbookStructure(bytes), [visible, hidden] = result.workbook.sheets;
+  assert.deepEqual(visible.rows, rows); assert.deepEqual(hidden.rows, rows);
+  assert.equal(hidden.state, 'veryHidden'); assert.match(visible.xml, /<c r="B2" s="2"><v>123.456789<\/v><\/c>/);
+  const strings = result.workbook.entries.get('xl/sharedStrings.xml').toString('utf8');
+  assert.match(strings, /count="18" uniqueCount="8"/);
+  assert.match(strings, /xml:space="preserve">  首尾空格\t&#13;\n<\/t>/);
+  assert.doesNotMatch(visible.xml, /inlineStr/);
+  assert.equal(parseWorkbook(bytes).sheets[0].rows[3][2], '=SUM(A1:A2)');
+});
+
+test("ZIP checksum supports chunk accumulation used by streamed batch downloads", () => {
+  const first = Buffer.from('1234'), second = Buffer.from('56789');
+  assert.equal(crc32(Buffer.concat([first, second])), 0xcbf43926);
+  assert.equal(crc32(second, crc32(first)), 0xcbf43926);
+  assert.equal(crc32(Buffer.alloc(0), crc32(first)), crc32(first));
+});
+
+test("fast text sanitation retains valid Unicode and repairs only invalid code units", () => {
+  const input = '中文😀\t\r\n\uD800x\uDC00\u0001\uFFFE\uFFFF';
+  const expected = '中文😀\t\r\n\uFFFDx\uFFFD\uFFFD\uFFFD\uFFFD';
+  assert.equal(sanitizeCellText(input), expected);
+  assert.deepEqual(parseWorkbook(createWorkbook([{ name: 'Unicode', rows: [[input, '中文😀\t\r\n']] }])).sheets[0].rows, [[expected, '中文😀\t\r\n']]);
 });

@@ -85,7 +85,9 @@ test("owner opens the real data-center page with an upgraded legacy backup recor
     await browser.openDataCenter();
     await assertThreeRegions(browser);
     assert.deepEqual(browser.dataCenterResponses().map((response) => response.status), [200]);
-    assert.equal(await browser.evaluate("document.querySelector('[data-region=\"backup-records\"]')?.textContent.includes('旧版业务归档')"), true);
+    await browser.click('.backup-record-details');
+    assert.equal(await browser.evaluate("document.querySelector('.backup-record-modal')?.textContent.includes('旧版业务归档')"), true);
+    await browser.click('.backup-record-close');
     assert.equal(await browser.evaluate("document.querySelector('[data-region=\"backup-settings\"]')?.textContent.includes('① 百度应用未配置')"), true);
     assert.equal(await browser.evaluate("document.querySelector('[data-region=\"backup-settings\"]')?.textContent.includes('② 百度授权未连接')"), true);
     const db = new DatabaseSync(database, { readOnly: true });
@@ -229,7 +231,8 @@ test("legacy remote records are labeled and cannot be downloaded as ordinary Exc
   ) VALUES ('manual','legacy.xlsx','success','full_data_excel',1,'manual','manual','backups/full-excel/legacy.xlsx','x','success',?)`).run(`/apps/liming-course-system/legacy.xlsx${".enc"}`);
   await withBrowserScenario({ prepareDatabase }, async ({ browser }) => {
     await browser.login("boss", "123456"); await browser.openDataCenter(); await assertThreeRegions(browser);
-    assert.equal(await browser.evaluate("document.querySelector('[data-region=\"backup-records\"]')?.textContent.includes('旧版加密远端备份')"), true);
+    await browser.click('.backup-record-details');
+    assert.equal(await browser.evaluate("document.querySelector('.backup-record-modal')?.textContent.includes('旧版加密远端备份')"), true);
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.backup-remote-download'))"), false);
     assert.deepEqual(browser.exceptions, []); assert.deepEqual(browser.consoleErrors, []);
   });
@@ -465,10 +468,12 @@ test("backup failure reason is readable and delete uses a non-password confirmat
   await withBrowserScenario({ prepareDatabase }, async ({ browser, database }) => {
     await browser.login("boss", "123456"); await browser.openDataCenter(); await assertThreeRegions(browser);
     const recordText = await browser.evaluate("document.querySelector('[data-region=\"backup-records\"]')?.textContent");
-    assert.match(recordText, /本地备份失败/); assert.match(recordText, /合成学生的初三与高一阶段时间重叠/); assert.doesNotMatch(recordText, /undefined|Error/);
+    assert.match(recordText, /失败/); assert.match(recordText, /合成学生的初三与高一阶段时间重叠/); assert.doesNotMatch(recordText, /undefined|Error/);
     assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-region=\"backup-records\"] thead th')].some((cell)=>cell.textContent.trim()==='固定')"), false);
     let creatorDb = new DatabaseSync(database, { readOnly: true }); const owner = creatorDb.prepare("SELECT username,display_name FROM users WHERE username='boss'").get(); creatorDb.close();
     assert.equal(await browser.evaluate(`document.querySelector('[data-region="backup-records"] tbody tr')?.textContent.includes(${JSON.stringify(owner.display_name || owner.username)})`), true);
+    await browser.click('.backup-record-details');
+    assert.match(await browser.evaluate("document.querySelector('.backup-record-modal').textContent"), /本地备份失败/);
     await browser.click(".backup-delete");
     await browser.waitFor("Boolean(document.querySelector('.backup-delete-modal'))");
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.backup-delete-modal input'))"), false);
@@ -733,5 +738,222 @@ test("managed Excel browsers support local search, responsive read-only actions,
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.managed-file-browser-modal'))"), false);
     assert.deepEqual(browser.exceptions, []);
     assert.deepEqual(browser.consoleErrors.filter((message) => !/409|Failed to load resource/.test(message)), []);
+  });
+});
+
+test('compact backup records retain details and distinguish protected downloads from deletion in Edge', async () => {
+  const localBytes = Buffer.from('PK-synthetic-readonly-download');
+  const localHash = require('node:crypto').createHash('sha256').update(localBytes).digest('hex');
+  const prepareDatabase = db => {
+    const insert = db.prepare(`INSERT INTO backup_records(id,backup_time,backup_type,filename,file_size,status,backup_format,format_version,trigger,retention_class,managed_relative_path,sha256,pinned,note,remote_status,remote_path,remote_checksum_path,remote_file_id,remote_checksum_file_id,created_by_user_id)
+      VALUES (?, '2026-12-08 18:23:45', 'manual', ?, 2048, ?, 'full_data_excel', 15, ?, ?, ?, ?, ?, '合成备注', ?, ?, ?, ?, ?, (SELECT id FROM users WHERE username='boss'))`);
+    insert.run(99101, '固定本地合成.xlsx', 'success', 'manual', 'manual', 'backups/full-excel/固定本地合成.xlsx', localHash, 1, 'not_configured', '', '', '', '');
+    insert.run(99102, '百度自动合成.xlsx', 'success', 'remote_automatic', 'remote', '', 'b'.repeat(64), 0, 'success', '/apps/liming-course-system/百度自动合成.xlsx', '/apps/liming-course-system/百度自动合成.xlsx.sha256', 'synthetic-excel', 'synthetic-checksum');
+    insert.run(99103, '未知来源合成.xlsx', 'failed', 'unknown', 'unknown', '', '', 0, 'not_configured', '', '', '', '');
+    db.exec(`INSERT INTO users(username,display_name,role,readonly_override,password_hash,status,permission_override_enabled)
+      SELECT 'download-reader','下载只读合成账号','teacher',1,password_hash,'active',1 FROM users WHERE username='boss';
+      INSERT INTO user_page_permissions(user_id,permission_key,enabled) SELECT id,'audit',1 FROM users WHERE username='download-reader';
+      INSERT INTO user_page_permissions(user_id,permission_key,enabled) SELECT id,'dashboard',1 FROM users WHERE username='download-reader';`);
+  };
+  const prepareFilesystem = ({ tempRoot }) => {
+    const directory = path.join(tempRoot, 'backups', 'full-excel'); fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, '固定本地合成.xlsx'), localBytes);
+  };
+  await withBrowserScenario({ prepareDatabase, prepareFilesystem }, async ({ browser, database }) => {
+    await browser.login(); await browser.openDataCenter(); await assertThreeRegions(browser);
+    const rows = await browser.evaluate(`(() => {
+      const table=document.querySelector('.data-center-backup-table');
+      return {headers:[...table.querySelectorAll('thead th')].map(th=>th.textContent.trim()),rows:[...table.querySelectorAll('tbody tr')].map(tr=>({id:Number(tr.dataset.backupId),cells:[...tr.cells].map(td=>td.textContent.trim()),time:[...tr.querySelectorAll('.backup-time-cell span')].map(span=>span.textContent),disabled:tr.querySelector('input').disabled})),inlineActions:table.querySelectorAll('.backup-verify,.backup-delete,.backup-note-field').length};
+    })()`);
+    assert.deepEqual(rows.headers, ['序号', '', '时间', '类型', '触发', '文件', '备份状态', '失败原因', '大小', 'SHA-256', '创建账号', '备注']);
+    assert.equal(rows.inlineActions, 0);
+    for (const row of rows.rows) { assert.equal(row.cells.length, 12); assert.deepEqual(row.time, ['2026-12-09', '02:23:45']); }
+    assert.deepEqual(rows.rows.find(row => row.id === 99101).cells.slice(3, 5), ['服务器本地', '手动']);
+    assert.deepEqual(rows.rows.find(row => row.id === 99102).cells.slice(3, 5), ['百度网盘', '自动']);
+    assert.deepEqual(rows.rows.find(row => row.id === 99103).cells.slice(3, 5), ['来源未知', '未知']);
+    assert.equal(rows.rows.find(row => row.id === 99101).disabled, false);
+    await browser.click('.backup-record-select-row[data-id="99101"]');
+    assert.equal(await browser.evaluate("document.querySelector('.backup-batch-download').disabled"), false);
+    assert.equal(await browser.evaluate("document.querySelector('.backup-batch-delete-open').disabled"), true);
+    await browser.click('.backup-record-details[data-id="99101"]');
+    const details = await browser.evaluate(`(() => {const panel=document.querySelector('.backup-record-modal');return {text:panel.textContent,actions:[...panel.querySelectorAll('.modal-actions button')].map(button=>button.textContent.trim()),protected:panel.querySelector('.backup-delete').disabled,download:panel.querySelector('.backup-record-download').disabled};})()`);
+    assert.match(details.text, /固定本地合成.xlsx/); assert.match(details.text, new RegExp(localHash));
+    assert.deepEqual(details.actions, ['下载', '验证', '重试上传', '取消固定', '删除', '保存备注']);
+    assert.equal(details.protected, true); assert.equal(details.download, false);
+    await browser.evaluate("document.querySelector('.backup-note-field').value='详情保存合成备注'");
+    await browser.click('.backup-metadata-save');
+    await browser.waitFor("document.querySelector('.toast')?.textContent.includes('备份信息已保存')");
+    const db = new DatabaseSync(database, { readOnly: true });
+    assert.equal(db.prepare('SELECT note FROM backup_records WHERE id=99101').get().note, '详情保存合成备注'); db.close();
+    await browser.evaluate(`(() => {
+      window.testDownloads=[];window.testDownloadRequests=[];window.testVerifyRequests=0;
+      const originalFetch=window.fetch, originalClick=HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click=function(){if(this.download){testDownloads.push({href:this.getAttribute('href'),filename:this.download});return;}return originalClick.call(this);};
+      window.fetch=async(url,options)=>{
+        if(String(url).endsWith('/backups/99101/verify')){testVerifyRequests++;return new Response(JSON.stringify({ok:true}),{status:200,headers:{'content-type':'application/json'}});}
+        if(String(url)==='/api/data-center/backups/batch-download'){
+          const ids=JSON.parse(options.body).backup_ids;testDownloadRequests.push(ids);await new Promise(resolve=>setTimeout(resolve,100));
+          return new Response(JSON.stringify({summary:{selected:ids.length,ready:1,failed:ids.length-1},results:ids.map((id,index)=>({backup_id:id,filename:id+'.xlsx',status:index?'failed':'ready',reason:index?'合成远端不可用':''})),download_url:'/api/data-center/downloads/synthetic-once',filename:ids.length===1?'合成.xlsx':'合成合集.zip'}),{status:200,headers:{'content-type':'application/json'}});
+        }
+        return originalFetch(url,options);
+      };
+    })()`);
+    await browser.click('.backup-verify'); await browser.waitFor("testVerifyRequests===1 && document.querySelector('.toast')?.textContent.includes('备份验证通过')");
+    await browser.click('.backup-record-download');
+    await browser.waitFor("!backupState.downloadBusy && testDownloads.length===1");
+    assert.deepEqual(await browser.evaluate('testDownloadRequests[0]'), [99101]);
+    await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await browser.waitFor("!document.querySelector('.backup-record-modal')");
+    await browser.click('.backup-record-select-row[data-id="99102"]');
+    await browser.click('.backup-batch-download');
+    assert.equal(await browser.evaluate("document.querySelector('.backup-batch-download').disabled"), true);
+    await browser.waitFor('!backupState.downloadBusy && testDownloads.length===2');
+    assert.deepEqual((await browser.evaluate('testDownloadRequests[1]')).sort(), [99101, 99102]);
+    const result = await browser.evaluate("({text:document.querySelector('.backup-download-result').textContent,links:document.querySelectorAll('.backup-download-result a').length,downloads:testDownloads})");
+    assert.match(result.text, /已准备 1 条，失败 1 条/); assert.match(result.text, /合成远端不可用/);
+    assert.equal(result.links, 0);
+    assert.ok(result.downloads.every(item => item.href === '/api/data-center/downloads/synthetic-once' && !item.href.startsWith('blob:')));
+
+    // Log in as a real read-only audit account; no mocked authorization or POST response.
+    assert.equal(await browser.evaluate(`(async()=>{
+      await fetch('/api/auth/logout',{method:'POST'});
+      return (await fetch('/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'download-reader',password:'123456'})})).status;
+    })()`), 200);
+    await browser.send('Page.reload');
+    await browser.waitFor("auth.user?.username==='download-reader' && Boolean(document.querySelector('.nav-btn[data-nav-group=\"settings\"]'))");
+    await browser.openDataCenter(); await assertThreeRegions(browser);
+    assert.equal(await browser.evaluate('isReadonlyUser()'), true);
+    await browser.evaluate(`(() => {
+      window.readonlyDownloads=[];window.readonlyPrepareStatus=0;
+      const originalFetch=window.fetch,originalClick=HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click=function(){if(this.download){readonlyDownloads.push({href:this.getAttribute('href'),view,attached:document.body.contains(this)});return;}return originalClick.call(this);};
+      window.fetch=async(url,...args)=>{const response=await originalFetch(url,...args);
+        if(String(url)==='/api/data-center/backups/batch-download'){
+          readonlyPrepareStatus=response.status;
+          await new Promise(resolve=>{window.releaseReadonlyDownload=resolve;});
+        }return response;};
+    })()`);
+    await browser.click('.backup-record-select-row[data-id="99101"]');
+    assert.equal(await browser.evaluate("document.querySelector('.backup-batch-delete-open').disabled"), true);
+    await browser.click('.backup-batch-download');
+    await browser.waitFor('typeof releaseReadonlyDownload === "function"');
+    assert.equal(await browser.evaluate('readonlyPrepareStatus'), 200);
+    assert.ok(browser.responses.some(response => /\/api\/data-center\/backups\/batch-download$/.test(response.url) && response.status === 200));
+    await browser.evaluate("setActiveView('dashboard'); render(); releaseReadonlyDownload()");
+    await browser.waitFor('!backupState.downloadBusy && readonlyDownloads.length===1');
+    const delivered = await browser.evaluate('readonlyDownloads[0]');
+    assert.equal(delivered.view, 'dashboard'); assert.equal(delivered.attached, true);
+    assert.match(delivered.href, /^\/api\/data-center\/backups\/batch-download\/[a-f0-9-]{36}$/);
+    const downloaded = await browser.evaluate(`fetch(${JSON.stringify(delivered.href)}).then(async response=>({status:response.status,body:await response.text()}))`);
+    assert.deepEqual(downloaded, { status: 200, body: localBytes.toString() });
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('.backup-download-result'))"), false);
+    const retainedRemote = await browser.evaluate(`(() => {
+      const previousUser=auth.user,previousRecords=backupState.records,previousDetails=backupState.detailsId;
+      try {
+        auth.user={...auth.user,role:'owner',readonly:1};
+        const row={...backupState.records.find(row=>Number(row.id)===99102),destination:'baidu',status:'deleted',deleted_at:'2026-12-09 01:00:00',remote_status:'success',downloadable:true};
+        backupState.records=[row];backupState.detailsId=99102;
+        const badge=document.createElement('div'),panel=document.createElement('div');
+        badge.innerHTML=backupTaskStatusMarkup(row);panel.innerHTML=backupRecordDetailsMarkup();
+        return {status:badge.textContent,remoteDownload:!!panel.querySelector('.backup-remote-download:not(:disabled)'),save:!!panel.querySelector('.backup-metadata-save'),noteReadonly:panel.querySelector('.backup-note-field').readOnly,writableActions:panel.querySelectorAll('.backup-remote-retry,.backup-toggle-pinned,.backup-delete').length};
+      } finally {auth.user=previousUser;backupState.records=previousRecords;backupState.detailsId=previousDetails;}
+    })()`);
+    assert.match(retainedRemote.status, /成功/); assert.doesNotMatch(retainedRemote.status, /已删除/);
+    assert.deepEqual({ ...retainedRemote, status: undefined }, { status: undefined, remoteDownload: true, save: false, noteReadonly: true, writableActions: 0 });
+    const edgeStates = await browser.evaluate(`(() => {
+      const previousUser=auth.user,previousRecords=backupState.records;
+      try {
+        auth.user={...auth.user,role:'owner',readonly:0};
+        const row={backup_format:'full_data_excel',status:'success',delete_allowed:true,pinned:0};backupState.records=[row];
+        const deletion=[row,{...row,pinned:1},{...row,job_status:'exporting'},{...row,delete_allowed:false}].map(item=>backupRecordDeletePolicy(item).allowed);
+        auth.user={...auth.user,readonly:1};deletion.push(backupRecordDeletePolicy(row).allowed);
+        const failed=['failed','partial_failed'].map(job_status=>{const panel=document.createElement('div');panel.innerHTML=backupTaskStatusMarkup({destination:'baidu',status:'success',remote_status:'pending',job_status});return panel.textContent;});
+        return {deletion,failed};
+      } finally {auth.user=previousUser;backupState.records=previousRecords;}
+    })()`);
+    assert.deepEqual(edgeStates.deletion, [true, false, false, false, false]);
+    assert.deepEqual(edgeStates.failed, ['任务失败', '任务部分失败']);
+    assert.deepEqual(browser.exceptions, []); assert.deepEqual(browser.consoleErrors, []);
+  });
+});
+
+test('compact data-center cards and numbered local/Baidu file lists fit themes widths and zoom in Edge', async t => {
+  await withBrowserScenario({ prepareFilesystem: ({ tempRoot }) => {
+    const directory = path.join(tempRoot, 'backups', 'full-excel'); fs.mkdirSync(directory, { recursive: true });
+    for (const [name, size] of [['合成甲.xlsx', 10], ['合成乙.xlsx', 30], ['合成丙.xlsx', 20]]) fs.writeFileSync(path.join(directory, name), 'x'.repeat(size));
+  } }, async ({ browser }) => {
+    await browser.login(); await browser.openDataCenter(); await assertThreeRegions(browser);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false });
+    const setControl = (selector, value) => browser.evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)});input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    for (const frequency of ['weekly', 'monthly', 'manual', 'daily', 'weekly']) {
+      await setControl('.data-backup-remote-frequency', frequency);
+      const visible = await browser.evaluate(`(()=>{
+        const shown=selector=>[...document.querySelectorAll(selector)].every(node=>getComputedStyle(node).display!=='none'&&node.getBoundingClientRect().height>0);
+        return {weekday:shown('.remote-weekday'),monthday:shown('.remote-monthday'),time:shown('.remote-schedule-time')};
+      })()`);
+      assert.deepEqual(visible, { weekday: frequency === 'weekly', monthday: frequency === 'monthly', time: frequency !== 'manual' }, frequency);
+    }
+    const retentionTops = await browser.evaluate("[...document.querySelectorAll('.local-backup-card .data-backup-retention-grid input')].map(input=>Math.round(input.getBoundingClientRect().top))");
+    assert.equal(retentionTops.length, 5); assert.equal(new Set(retentionTops).size, 1);
+    const measure = `(() => {const local=document.querySelector('.local-backup-card'),remote=document.querySelector('.baidu-backup-card');return {local:Math.round(local.getBoundingClientRect().height),remote:Math.round(remote.getBoundingClientRect().height),grid:Math.round(local.parentElement.getBoundingClientRect().height)};})()`;
+    const current = await browser.evaluate(measure);
+    const oldCss = spawnSync('git', ['show', 'e326ba73cb3e178fdc3cd77f7d7180f54cb4bb16:public/styles.css'], { cwd: root, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, windowsHide: true });
+    assert.equal(oldCss.status, 0, oldCss.stderr);
+    await browser.evaluate(`(()=>{const style=document.createElement('style');style.id='baseline-layout-only';style.textContent=${JSON.stringify(oldCss.stdout)};document.head.append(style);})()`);
+    const baseline = await browser.evaluate(measure);
+    await browser.evaluate("document.querySelector('#baseline-layout-only').remove()");
+    assert.ok(current.local < baseline.local, JSON.stringify({ baseline, current }));
+    assert.ok(current.grid <= baseline.grid, JSON.stringify({ baseline, current }));
+    t.diagnostic(`Same HTML, baseline/new CSS card heights: ${JSON.stringify({ baseline, current })}`);
+    const artifacts = path.join(root, 'test-results', 'data-center-compact'); fs.mkdirSync(artifacts, { recursive: true });
+    for (const [width, zoom] of [[1440, 1], [1024, 1], [390, 1], [1280, 1.25]]) for (const theme of ['light', 'dark']) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width === 390 });
+      const layout = await browser.evaluate(`(()=>{
+        document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.style.zoom=${JSON.stringify(zoom)};
+        const overflows=[...document.querySelectorAll('.data-backup-subcard > .muted-tip,.data-backup-subcard .history-toggle span')].filter(node=>{
+          const card=node.closest('.data-backup-subcard').getBoundingClientRect(),range=document.createRange();range.selectNodeContents(node);const text=range.getBoundingClientRect();
+          return text.left<card.left-1||text.right>card.right+1;
+        }).map(node=>node.textContent.trim());
+        document.querySelector('[data-region="backup-settings"]').scrollIntoView({block:'start'});
+        return {overflow:document.documentElement.scrollWidth>innerWidth,internalOverflow:overflows,columns:document.querySelector('.data-center-backup-table thead tr').cells.length,oldExportOptions:!!document.querySelector('.data-export-format,.data-export-json,.data-export-sqlite')};
+      })()`);
+      assert.deepEqual(layout, { overflow: false, internalOverflow: [], columns: 12, oldExportOptions: false }, `${width}/${zoom}/${theme}`);
+      const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(artifacts, `${width}-${zoom}-${theme}.png`), Buffer.from(shot.data, 'base64'));
+    }
+    await browser.evaluate("document.documentElement.style.zoom=1");
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true });
+    await browser.click('.managed-local-excel-open');
+    await browser.waitFor("document.querySelectorAll('.managed-file-browser-table tbody .row-index').length===3");
+    const indices = () => browser.evaluate("[...document.querySelectorAll('.managed-file-browser-table tbody .row-index')].map(td=>Number(td.textContent))");
+    assert.deepEqual(await indices(), [1, 2, 3]);
+    await setControl('.managed-file-browser-sort', 'size_asc');
+    assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.managed-file-name')].map(td=>td.textContent)"), ['合成甲.xlsx', '合成丙.xlsx', '合成乙.xlsx']);
+    await setControl('.managed-file-browser-query', '合成丙'); assert.deepEqual(await indices(), [1]);
+    await setControl('.managed-file-browser-query', '不存在');
+    assert.equal(await browser.evaluate("document.querySelector('.managed-file-browser-table tbody td').colSpan"), 10);
+    await browser.click('.managed-file-browser-close');
+    await browser.evaluate(`(() => {
+      const originalFetch=window.fetch;window.remoteListRequests=[];
+      window.fetch=(url,...args)=>{if(!String(url).startsWith('/api/data-center/files/baidu-excel'))return originalFetch(url,...args);
+        remoteListRequests.push(String(url));const next=String(url).includes('cursor=page2');
+        const items=(next?[2,3]:[1,2]).map(id=>({filename:'远端合成'+id+'.xlsx',relative_path:'full-excel/remote-'+id+'.xlsx',size:40-id,modified_at:'2026-12-0'+id+'T10:00:00Z',fs_id:String(id),checksum_status:'present',backup_record:null,remote_file_status:'orphan'}));
+        return Promise.resolve(new Response(JSON.stringify({items,has_more:!next,next_cursor:next?'':'page2'}),{headers:{'content-type':'application/json'}}));};
+      backupState.fileBrowser.query='';
+    })()`);
+    await browser.click('.managed-baidu-excel-open');
+    await browser.waitFor("document.querySelectorAll('.managed-file-browser-table tbody .row-index').length===2");
+    assert.deepEqual(await indices(), [1, 2]);
+    await browser.click('.managed-file-browser-more');
+    await browser.waitFor("document.querySelectorAll('.managed-file-browser-table tbody .row-index').length===3");
+    assert.deepEqual(await indices(), [1, 2, 3]);
+    assert.equal(await browser.evaluate("remoteListRequests.length===2 && remoteListRequests[1].includes('cursor=page2')"), true);
+    assert.equal(await browser.evaluate("document.querySelector('.managed-file-browser-table thead tr').cells.length"), 10);
+    const modal = await browser.evaluate("(()=>{const panel=document.querySelector('.managed-file-browser-panel'),rect=panel.getBoundingClientRect(),cell=document.querySelector('.managed-file-browser-table tbody .row-index'),style=getComputedStyle(cell);return {fits:rect.left>=0&&rect.right<=innerWidth+1,align:style.textAlign,vertical:style.verticalAlign,delete:!!panel.querySelector('[class*=delete]'),names:[...panel.querySelectorAll('.managed-file-name')].map(td=>td.textContent)};})()");
+    assert.equal(modal.fits, true); assert.equal(modal.align, 'center'); assert.equal(modal.vertical, 'middle'); assert.equal(modal.delete, false);
+    assert.deepEqual(modal.names, ['远端合成3.xlsx', '远端合成2.xlsx', '远端合成1.xlsx']);
+    await setControl('.managed-file-browser-query', '不存在');
+    assert.equal(await browser.evaluate("document.querySelector('.managed-file-browser-table tbody td').colSpan"), 10);
+    assert.deepEqual(browser.exceptions, []); assert.deepEqual(browser.consoleErrors, []);
   });
 });

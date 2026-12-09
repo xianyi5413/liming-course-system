@@ -12,8 +12,9 @@ const CRC_TABLE = (() => {
   return table;
 })();
 
-function crc32(buffer) {
-  let crc = 0xffffffff;
+function crc32(buffer, previous = 0) {
+  if (typeof zlib.crc32 === "function") return zlib.crc32(buffer, previous);
+  let crc = (previous ^ 0xffffffff) >>> 0;
   for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
@@ -46,6 +47,8 @@ function zipStore(files) {
 
 function sanitizeCellText(value) {
   const input = String(value ?? "");
+  // Most cells are already valid. Avoid rebuilding every ordinary string.
+  if (!/[\x00-\x08\x0B\x0C\x0E-\x1F\uD800-\uDFFF\uFFFE\uFFFF]/.test(input)) return input;
   let output = "";
   for (let index = 0; index < input.length; index += 1) {
     const code = input.charCodeAt(index);
@@ -106,7 +109,7 @@ function safeCellValue(value, sheetName, rowIndex, columnIndex) {
   return clean;
 }
 
-function worksheetXml(sheet) {
+function worksheetXml(sheet, strings) {
   const rows = sheet.rows || [];
   const widths = sheet.columnWidths || [];
   const numberFormatColumns = new Set(sheet.numberFormatColumns || []);
@@ -115,7 +118,12 @@ function worksheetXml(sheet) {
     const value = safeCellValue(raw, sheet.name, rowIndex, columnIndex);
     const ref = `${columnName(columnIndex)}${rowIndex + 1}`;
     if (typeof value === "number") return `<c r="${ref}"${rowIndex === 0 ? ' s="1"' : numberFormatColumns.has(columnIndex) ? ' s="2"' : ""}><v>${value}</v></c>`;
-    return `<c r="${ref}" t="inlineStr"${rowIndex === 0 ? ' s="1"' : ""}><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+    // Standard shared strings preserve exact text while avoiding repeated
+    // field names, identifiers and hashes in the recovery mapping worksheet.
+    let index = strings.indexes.get(value);
+    if (index === undefined) { index = strings.values.length; strings.indexes.set(value, index); strings.values.push(value); }
+    strings.count += 1;
+    return `<c r="${ref}" t="s"${rowIndex === 0 ? ' s="1"' : ""}><v>${index}</v></c>`;
   }).join("")}</row>`).join("");
   const lastColumn = columnName(Math.max(0, (rows[0] || []).length - 1));
   const filter = sheet.autoFilter === false || !(rows[0] || []).length ? "" : `<autoFilter ref="A1:${lastColumn}${Math.max(1, rows.length)}"/>`;
@@ -127,6 +135,7 @@ function safeSheetName(value, fallback) {
 }
 
 function createWorkbook(sheets) {
+  const strings = { indexes: new Map(), values: [], count: 0 };
   const used = new Set();
   const normalized = sheets.map((sheet, index) => {
     const base = safeSheetName(sheet.name, `Sheet${index + 1}`);
@@ -141,13 +150,14 @@ function createWorkbook(sheets) {
   const sheetTags = normalized.map((sheet, i) => `<sheet name="${xmlEscape(sheet.name)}" sheetId="${i + 1}"${sheet.state !== "visible" ? ` state="${sheet.state}"` : ""} r:id="rId${i + 1}"/>`).join("");
   const rels = normalized.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("");
   const files = [
-    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>` },
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
     { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheetTags}</sheets></workbook>` },
-    { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}<Relationship Id="rId${normalized.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}<Relationship Id="rId${normalized.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${normalized.length + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>` },
     { name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Microsoft YaHei"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Microsoft YaHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF2563EB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf xfId="0" fontId="0" fillId="0" borderId="0"/><xf xfId="0" fontId="1" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf xfId="0" fontId="0" fillId="0" borderId="0" numFmtId="4" applyNumberFormat="1"/></cellXfs></styleSheet>` },
   ];
-  normalized.forEach((sheet, index) => files.push({ name: `xl/worksheets/sheet${index + 1}.xml`, data: worksheetXml(sheet) }));
+  normalized.forEach((sheet, index) => files.push({ name: `xl/worksheets/sheet${index + 1}.xml`, data: worksheetXml(sheet, strings) }));
+  files.push({ name: "xl/sharedStrings.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.count}" uniqueCount="${strings.values.length}">${strings.values.map(value => `<si><t xml:space="preserve">${xmlEscape(value)}</t></si>`).join("")}</sst>` });
   return zipStore(files);
 }
 
@@ -257,4 +267,4 @@ function validateWorkbookStructure(input) {
   return { ok: true, workbook, xml_file_count: [...workbook.entries.keys()].filter((name) => /\.(xml|rels)$/i.test(name)).length, cell_count: cellCount, max_cell_text_length: maxCellTextLength, shared_string_count: sharedStrings(workbook.entries).length, formulas: 0, macros: 0, external_links: 0 };
 }
 
-module.exports = { MAX_CELL_TEXT_LENGTH, createWorkbook, parseWorkbook, readZip, zipStore, sanitizeCellText, hasBrokenSurrogate, validateWorkbookStructure };
+module.exports = { MAX_CELL_TEXT_LENGTH, createWorkbook, parseWorkbook, readZip, zipStore, crc32, sanitizeCellText, hasBrokenSurrogate, validateWorkbookStructure };

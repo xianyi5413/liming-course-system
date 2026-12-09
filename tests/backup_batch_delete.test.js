@@ -176,12 +176,12 @@ test("backup page selection, confirmation, partial result retention and responsi
     await chrome.session.openDataCenter();
     await chrome.session.waitFor("document.querySelectorAll('.backup-record-select-row').length === 6");
     const disabled = await chrome.session.evaluate("[...document.querySelectorAll('.backup-record-select-row:disabled')].map((box)=>({id:Number(box.dataset.id),title:box.title}))");
-    assert.deepEqual(new Set(disabled.map((item) => item.id)), new Set([records.pinned.id, records.running.id, records.lastValid.id]));
+    assert.deepEqual(new Set(disabled.map((item) => item.id)), new Set([records.pinned.id, records.running.id]));
     assert.equal(disabled.every((item) => item.title.length > 0), true);
 
     await chrome.session.click(".backup-record-select-all");
-    assert.equal(await chrome.session.evaluate("document.querySelectorAll('.backup-record-select-row:checked').length"), 3);
-    assert.match((await chrome.session.evaluate("document.querySelector('.backup-selected-count')?.textContent")).replace(/\s+/g, ""), /已选择3条/);
+    assert.equal(await chrome.session.evaluate("document.querySelectorAll('.backup-record-select-row:checked').length"), 4);
+    assert.match((await chrome.session.evaluate("document.querySelector('.backup-selected-count')?.textContent")).replace(/\s+/g, ""), /已选择4条/);
     await chrome.session.evaluate(`document.querySelector('.backup-record-select-row[data-id="${records.another.id}"]').click()`);
     assert.equal(await chrome.session.evaluate("document.querySelector('.backup-record-select-all').indeterminate"), true);
     await chrome.session.click(".backup-selection-clear");
@@ -191,7 +191,7 @@ test("backup page selection, confirmation, partial result retention and responsi
     await chrome.session.click(".backup-batch-delete-open");
     await chrome.session.waitFor("Boolean(document.querySelector('.backup-batch-delete-modal'))");
     const confirmText = await chrome.session.evaluate("document.querySelector('.backup-batch-delete-modal').textContent");
-    for (const text of ["确认批量删除备份", "已选择", "2 条", "成功备份", "失败备份", "本地备份", "百度备份", "确认删除"]) assert.match(confirmText, new RegExp(text));
+    for (const text of ["确认批量删除备份", "已选择", "2 条", "成功备份", "失败备份", "本地副本", "百度副本", "确认删除"]) assert.match(confirmText, new RegExp(text));
     assert.equal(await chrome.session.evaluate("Boolean(document.querySelector('.backup-batch-delete-modal input[type=\"password\"]'))"), false);
     assert.doesNotMatch(confirmText, /Token|dlink|access_token/);
     await chrome.session.click(".backup-batch-delete-confirm");

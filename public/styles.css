@@ -4347,14 +4347,27 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
 }
 
 .data-center-section {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+  padding: 14px;
 }
+
+.data-center-section + .data-center-section { margin-top: 12px; }
+.data-center-section .section-head { min-height: 0; padding: 4px 0 8px; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+.data-center-section .section-subtitle { margin-top: 4px; line-height: 1.5; }
+.data-center-section .audit-toolbar { padding: 6px 0; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.data-center-section .filter-field { gap: 4px; }
+.data-center-section :is(.control, .btn, .custom-select-button) { min-height: 34px; }
+.data-backup-subcard > .section-head,
+.data-backup-subcard > .audit-toolbar,
+.data-backup-subcard > .muted-tip { margin: 0; }
+.data-backup-subcard :is(.muted-tip, .history-toggle, .history-toggle span) { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.data-backup-subcard [hidden] { display: none !important; }
 
 .data-import-grid,
 .data-confirm-grid {
   display: grid;
   grid-template-columns: minmax(260px, 2fr) minmax(220px, 1fr) auto;
-  gap: 12px;
+  gap: 8px;
   align-items: end;
 }
 
@@ -4368,15 +4381,15 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
 .data-backup-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 10px;
   align-items: start;
 }
 
 .data-backup-subcard {
   display: grid;
-  gap: 14px;
+  gap: 9px;
   min-width: 0;
-  padding: 16px;
+  padding: 12px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface-hover);
@@ -4385,16 +4398,16 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
 .data-backup-primary-grid,
 .data-backup-retention-grid {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   align-items: end;
 }
 
 .data-backup-primary-grid {
-  grid-template-columns: minmax(180px, 1.2fr) repeat(2, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
 }
 
 .data-backup-retention-grid {
-  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
 }
 
 .data-backup-checkbox-row {
@@ -4402,9 +4415,9 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 9px;
   min-width: 0;
-  min-height: 40px;
+  min-height: 34px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -4428,7 +4441,7 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 9px;
   min-width: 0;
-  min-height: 40px;
+  min-height: 34px;
 }
 
 .data-import-file {
@@ -4445,14 +4458,14 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
 
 .data-import-file-trigger {
   flex: 0 0 auto;
-  min-height: 40px;
+  min-height: 34px;
 }
 
 .data-import-file-name {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 40px;
-  padding: 9px 11px;
+  min-height: 34px;
+  padding: 6px 9px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -4705,9 +4718,18 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
   font-size: 12px;
 }
 
-.data-center-backup-table .backup-note-field {
-  min-width: 150px;
-}
+.backup-time-cell span { display: block; white-space: nowrap; line-height: 1.5; }
+.backup-task-status { white-space: nowrap; }
+.backup-note-cell { max-width: 180px; white-space: normal; overflow-wrap: anywhere; }
+.backup-filename-cell .inline-value-button,
+.backup-note-cell .inline-value-button { text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.backup-filename-cell .inline-value-button { color: var(--accent); }
+.backup-record-panel { width: min(600px, calc(100vw - 24px)); max-height: 88vh; overflow-y: auto; }
+.backup-record-panel p { margin: 8px 0; }
+.backup-record-filename, .backup-record-hash { overflow-wrap: anywhere; }
+.backup-record-panel .filter-field { margin-top: 10px; }
+.backup-download-result { flex-wrap: wrap; }
+.backup-download-result > span { overflow-wrap: anywhere; }
 
 .data-center-backup-table .backup-select-col {
   width: 44px;
@@ -4841,6 +4863,7 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
 .data-center-actions {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
   white-space: nowrap;
 }
 
@@ -14074,8 +14097,6 @@ table.uniform-table.compact-rows .rule-activation .teacher-salary-rule-active { 
 .base-data-grid { grid-template-columns: minmax(0, 1fr); }
 .data-backup-card-grid > *, .data-backup-subcard, .data-backup-primary-grid > *, .data-backup-retention-grid > *, .data-backup-settings-grid > *, .baidu-settings-group > * { min-width: 0; }
 .data-backup-subcard :is(input,select,.custom-select,.custom-select-button) { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.data-backup-primary-grid { grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)); }
-.data-backup-retention-grid { grid-template-columns: repeat(auto-fit, minmax(min(120px,100%),1fr)); }
 .data-backup-subcard .custom-select-value { white-space: normal; overflow-wrap: anywhere; }
 @media(max-width:600px) {
   .filter-bar .filter-field { flex: 0 1 auto; max-width: 100%; }

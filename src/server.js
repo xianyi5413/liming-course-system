@@ -24,6 +24,7 @@ const { buildFullDataBuffer, fullDataFilename } = require("./excel/full_backup")
 const { TEMPLATE_FILENAME, createTemplateBuffer, previewImport, importFullExcel } = require("./excel/import_service");
 const { BackupCleanupService } = require("./backup/cleanup_service");
 const { BackupService, ensureBackupColumns } = require("./backup/backup_service");
+const { BackupBatchDownloads, downloadPolicy } = require("./backup/batch_download");
 const {
   ManagedFileBrowserError,
   listManagedLocalExcel,
@@ -57,7 +58,7 @@ const publicDir = path.join(rootDir, "public");
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(rootDir, "data"));
 const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "liming-local.sqlite"));
 const port = Number(process.env.PORT || 5177);
-const APP_VERSION = process.env.APP_VERSION || "20261203-unified-detail-copy";
+const APP_VERSION = process.env.APP_VERSION || "20261209-notice-backup-optimization";
 function gitInfo(...args) {
   try { return execFileSync('git', args, { cwd: rootDir, encoding:'utf8', windowsHide:true, timeout:2000, stdio:['ignore','pipe','ignore'] }).trim(); }
   catch { return ''; }
@@ -1103,6 +1104,23 @@ function backupService() {
   return backupServiceInstance;
 }
 function baiduBackupManager() { if (!baiduBackupManagerInstance) baiduBackupManagerInstance = new BaiduBackupManager({ dataDir }); return baiduBackupManagerInstance; }
+function dataCenterBackupDto(record, user) { return { ...record, ...downloadPolicy(record, { allowRemote: isSuperRole(user.role) }) }; }
+let backupDownloadsInstance = null;
+function backupDownloads() {
+  if (!backupDownloadsInstance) {
+    backupDownloadsInstance = new BackupBatchDownloads({
+      service: backupService(), remote: baiduBackupManager,
+      legacyPath(row) {
+        const file = path.resolve(text(row.file_path)); const root = path.resolve(backupDirPath());
+        if (!file.startsWith(`${root}${path.sep}`) || !fs.existsSync(file)) throw Object.assign(new Error("旧备份文件不存在"), { code: "BACKUP_FILE_MISSING" });
+        if (!fs.realpathSync(file).startsWith(`${fs.realpathSync(root)}${path.sep}`) || fs.lstatSync(file).isSymbolicLink()) throw Object.assign(new Error("旧备份路径无效"), { code: "BACKUP_PATH_INVALID" });
+        return file;
+      },
+    });
+    process.once("exit", () => { try { backupDownloadsInstance.close(); } catch {} });
+  }
+  return backupDownloadsInstance;
+}
 function startRemoteManualBackupWorker(backupId) {
   const workerPath = path.join(rootDir, "scripts", "excel_backup", "run_remote_manual_backup.js");
   const safeEnv = {};
@@ -7769,6 +7787,7 @@ function courseNoticeLesson(row, classMap = classGroupLookupMap()) {
     grade: text(row.grade),
     subject: text(row.subject),
     student_names: students,
+    course_type: text(row.course_type),
     notes: text(row.notes),
     class_key: courseClassKey(row),
     completion_key: courseCompletionKey(row),
@@ -8107,6 +8126,7 @@ function sendFileDownload(res, filePath, contentType, filename) {
   const stream = fs.createReadStream(filePath);
   stream.on("error", () => { if (!res.destroyed) res.destroy(); });
   stream.pipe(res);
+  return stream;
 }
 
 function csvEscape(value) {
@@ -9919,6 +9939,7 @@ function isReadonlySafeMutation(req, url) {
     "POST /api/data-center/baidu/backups",
     "POST /api/data-center/jobs/export",
     "POST /api/data-center/jobs/preflight",
+    "POST /api/data-center/backups/batch-download",
   ]);
   return dataCenterManagerMutations.has(`${method} ${url.pathname}`);
 }
@@ -13655,14 +13676,47 @@ async function handleApi(req, res, url) {
     const remote = baiduBackupManager().configurationStatus();
     const settings = loadFullBackupSettings(dbPath);
     const baiduSchedule = remoteDueState(dbPath, settings, new Date(), remote);
+    const page = service.listPage(url.searchParams.get("page"), url.searchParams.get("page_size"));
     return sendJson(res, {
-      ...service.listPage(url.searchParams.get("page"), url.searchParams.get("page_size")),
+      ...page,
+      records: page.records.map(row => dataCenterBackupDto(row, user)),
       settings: { ...settings, managed_directory: "backups/full-excel", local_storage_status: service.rootStatus().status, remote_status: remote.status },
       baidu: { ...remote, redirect_uri: remote.redirect_uri || baiduCallbackUrl(req), remote_directory: settings.remote_directory },
       baidu_schedule: baiduSchedule,
       preflight: safeDataPreflight(),
       maintenance: dataImportMaintenance,
     });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/data-center/backups/batch-download") {
+    try {
+      const body = await readBody(req);
+      if (Object.keys(body).some(key => key !== "backup_ids")) return sendJson(res, { error: "只接受备份 ID 列表", code: "BACKUP_SELECTION_INVALID" }, 400);
+      const result = await backupDownloads().prepare(body.backup_ids, { userId: user.id, allowRemote: isSuperRole(user.role) });
+      writeOperationLog(user, { operation_type: "准备批量下载备份", operation_content: `已准备 ${result.summary.ready} 份，失败 ${result.summary.failed} 份`, target_type: "backup", target_id: "batch_download", details: { summary: result.summary, results: result.results.map(item => ({ backup_id: item.backup_id, status: item.status, source: item.source, code: item.code || "" })) } }, req);
+      return sendJson(res, result);
+    } catch (error) {
+      writeOperationLog(user, { operation_type: "准备批量下载备份", operation_content: "备份下载准备未完成", target_type: "backup", target_id: "batch_download", result_status: "failure", details: { code: error.code || "BACKUP_DOWNLOAD_FAILED" } }, req);
+      return sendJson(res, { error: error.status ? error.message : "下载准备失败，请稍后重试", code: error.code || "BACKUP_DOWNLOAD_FAILED" }, error.status || 400);
+    }
+  }
+
+  if (req.method === "GET" && /^\/api\/data-center\/backups\/batch-download\/[a-f0-9-]{36}$/.test(url.pathname)) {
+    const token = url.pathname.split("/").pop(); const manager = backupDownloads(); let artifact;
+    try {
+      artifact = manager.claim(token, { userId: user.id, allowRemote: isSuperRole(user.role) });
+      const stream = sendFileDownload(res, artifact.path, artifact.contentType, artifact.filename);
+      stream.once("close", () => manager.remove(token));
+      res.once("close", () => {
+        stream.destroy();
+        writeOperationLog(user, { operation_type: "批量下载备份", operation_content: res.writableFinished ? "备份文件已传输" : "备份下载中断", target_type: "backup", target_id: "batch_download", result_status: res.writableFinished ? "success" : "failure", details: { backup_ids: artifact.backupIds, completed: res.writableFinished } }, req);
+      });
+      return;
+    } catch (error) {
+      if (artifact) manager.remove(token);
+      if (res.headersSent) return res.destroy();
+      return sendJson(res, { error: error.status ? error.message : "文件无法下载", code: error.code || "BACKUP_DOWNLOAD_FAILED" }, error.status || 400);
+    }
   }
 
   if (req.method === "PUT" && url.pathname === "/api/data-center/settings") {
@@ -13698,7 +13752,7 @@ async function handleApi(req, res, url) {
     try {
       const settings = loadFullBackupSettings(dbPath); const result = await backupService().create({ trigger: "manual", retentionClass: "manual", createdByUserId: user.id, remoteEnabled: false, includeOperationLogs: settings.local_include_operation_logs });
       writeOperationLog(user, { operation_type: "创建全量数据备份", operation_content: `服务器备份成功：${result.record.filename}`, target_type: "backup_records", target_id: String(result.record.id), details: { id: result.record.id, backup_format: result.record.backup_format, sha256: result.record.sha256 } }, req);
-      return sendJson(res, { ...result, records: backupService().list() }, 201);
+      return sendJson(res, { ...result, record: dataCenterBackupDto(result.record, user), records: backupService().list().map(row => dataCenterBackupDto(row, user)) }, 201);
     } catch (error) {
       writeOperationLog(user, { operation_type: "创建全量数据备份", operation_content: "服务器备份失败", target_type: "backup_records", target_id: "manual", result_status: "failure", details: { code: error.code || "BACKUP_FAILED" } }, req);
       return sendDataPreflightFailure(res, error, error.message || "备份失败", error.code === "BACKUP_ALREADY_RUNNING" ? 409 : 500);
@@ -13711,7 +13765,7 @@ async function handleApi(req, res, url) {
       if (!status.authorized || !status.test_passed || !settings.remote_plaintext_acknowledged) throw Object.assign(new Error("请先完成百度配置、授权、连接测试和风险确认"), { code: "BAIDU_BACKUP_NOT_READY" });
       const queued = backupService().queueRemoteManual({ createdByUserId: user.id, includeOperationLogs: settings.remote_include_operation_logs });
       if (queued.created) startRemoteManualBackupWorker(queued.record.id);
-      const record = backupService().list(500).find((item) => Number(item.id) === Number(queued.record.id)) || queued.record;
+      const record = dataCenterBackupDto(backupService().list(500).find((item) => Number(item.id) === Number(queued.record.id)) || queued.record, user);
       writeOperationLog(user, { operation_type: "立即百度网盘备份", operation_content: queued.created ? `百度备份任务已入队：${record.id}` : `复用进行中的百度备份任务：${record.id}`, target_type: "backup_records", target_id: String(record.id), details: { job_status: record.job_status, duplicate_request: !queued.created, operation_logs_included: record.operation_logs_included } }, req);
       return sendJson(res, { ok: true, accepted: true, duplicate: !queued.created, backup_id: record.id, job_id: record.id, status: record.job_status || "queued", record }, 202);
     } catch (error) { writeOperationLog(user, { operation_type: "立即百度网盘备份", operation_content: "百度备份失败", target_type: "backup_records", target_id: "manual", result_status: "failure", details: { code: error.code || "BAIDU_BACKUP_FAILED" } }, req); return sendDataPreflightFailure(res, error, error.message || "百度备份失败", 400); }
@@ -13722,19 +13776,19 @@ async function handleApi(req, res, url) {
     const service = backupService(); const database = service.database(); let row;
     try { row = service.record(database, Number(dataBackupJob[1])); } finally { database.close(); }
     if (!row) return sendError(res, 404, "备份任务不存在");
-    const record = service.dto(row);
+    const record = dataCenterBackupDto(service.dto(row), user);
     return sendJson(res, { ok: true, job_id: record.id, backup_id: record.id, status: record.job_status || record.status, terminal: ["success", "partial_failed", "failed"].includes(record.job_status), record });
   }
 
   const dataBackupVerify = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)\/verify$/);
   if (req.method === "POST" && dataBackupVerify) {
-    try { const record = backupService().verify(Number(dataBackupVerify[1])); writeOperationLog(user, { operation_type: "验证全量数据备份", operation_content: `验证成功：${record.filename}`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record }); }
+    try { const record = backupService().verify(Number(dataBackupVerify[1])); writeOperationLog(user, { operation_type: "验证全量数据备份", operation_content: `验证成功：${record.filename}`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record: dataCenterBackupDto(record, user) }); }
     catch (error) { return sendError(res, 400, error.message || "验证失败"); }
   }
   const dataBackupMetadata = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)$/);
   if (req.method === "PATCH" && dataBackupMetadata) {
     const body = await readBody(req); const record = backupService().updateMetadata(Number(dataBackupMetadata[1]), { note: body.note, pinned: body.pinned });
-    writeOperationLog(user, { operation_type: "修改备份备注", operation_content: `更新备份 ${record.id} 的备注或固定状态`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record });
+    writeOperationLog(user, { operation_type: "修改备份备注", operation_content: `更新备份 ${record.id} 的备注或固定状态`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record: dataCenterBackupDto(record, user) });
   }
   const dataBackupDownload = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)\/download$/);
   if (req.method === "GET" && dataBackupDownload) {
@@ -13745,7 +13799,7 @@ async function handleApi(req, res, url) {
   const dataBackupRemoteRetry = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)\/remote-retry$/);
   if (req.method === "POST" && dataBackupRemoteRetry) {
     if (!isSuperRole(user.role)) return sendError(res, 403, "只有老板可以重试百度网盘上传");
-    try { const settings = loadFullBackupSettings(dbPath); if (!baiduBackupManager().configured()) throw Object.assign(new Error("百度网盘配置尚未完成"), { code: "BAIDU_CONFIGURATION_INCOMPLETE" }); const record = await backupService().retryRemote(Number(dataBackupRemoteRetry[1]), settings.remote_directory); writeOperationLog(user, { operation_type: "重试百度网盘备份", operation_content: `备份 ${record.id} 远端上传成功`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record }); }
+    try { const settings = loadFullBackupSettings(dbPath); if (!baiduBackupManager().configured()) throw Object.assign(new Error("百度网盘配置尚未完成"), { code: "BAIDU_CONFIGURATION_INCOMPLETE" }); const record = await backupService().retryRemote(Number(dataBackupRemoteRetry[1]), settings.remote_directory); writeOperationLog(user, { operation_type: "重试百度网盘备份", operation_content: `备份 ${record.id} 远端上传成功`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record: dataCenterBackupDto(record, user) }); }
     catch (error) { return sendError(res, 400, error.message || "百度网盘上传失败"); }
   }
 
