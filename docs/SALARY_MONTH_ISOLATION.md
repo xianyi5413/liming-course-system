@@ -60,6 +60,53 @@ node --test --test-reporter=tap --test-concurrency=1 --test-name-pattern='Edge a
 
 历史误标可能通过多数规则延续；人工调整从下次操作生效，但少数一节不一定改变众数。完整学生集合变化必须已有对应组合才能继承。后续可按需增加混合课型核对视图；目前不需要模糊匹配、机器学习、永久班级ID或长期缓存。正式环境未部署／验收，其他既有课程API的数据范围权限不在本轮修复范围。
 
+### 本轮5177运行状态与手工更新
+
+2026-12-09 13:56（北京时间）：功能提交 `a6b2cd37cbf2046c0d5c9cb070ded45737c7257f` 已推送并核对远端一致。自动审批拒绝本轮受PID／版本校验保护的停止和启动命令，返回 `blocked by policy`，没有更具体原因；未改用其他方式绕过。
+
+只读复核：5177仍为PID32800，运行目录为本项目，数据库仍为 `data/liming-local.sqlite`；后端版本 `20261209-notice-backup-optimization`，SHA `12afae396e78c7c9de1bf58b3e73c59ad569f485`，运行时source_dirty=false。首页静态资源已经是 `/app.js?v=20261209-course-type-history`，因此本地前后端暂未同步，不能认定新推断已在5177生效。上述Edge验收在新代码的独立合成服务完成。
+
+请在无备份／恢复任务时，手工在PowerShell执行下面步骤。命令会验证当前监听PID与旧版本；如果校验失败，先重新查看实际运行状态，不要替换PID盲目终止进程。历史备份表有两条9月／10月遗留creating记录，无worker PID，本轮未更改这些记录。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath 'E:\Learning-学习\按软件分类\GitHubProjects\liming-course-system'
+$projectPath = (Get-Location).Path
+$listenerIds = @(Get-NetTCPConnection -LocalPort 5177 -State Listen |
+  Select-Object -ExpandProperty OwningProcess -Unique)
+if ($listenerIds.Count -ne 1 -or $listenerIds[0] -ne 32800) {
+  throw '5177进程已变化，请先核对'
+}
+$version = Invoke-RestMethod http://127.0.0.1:5177/api/version
+if ($version.git_commit -ne '12afae396e78c7c9de1bf58b3e73c59ad569f485') {
+  throw '运行版本已变化，请先核对'
+}
+$serverProcess = Get-CimInstance Win32_Process -Filter 'ProcessId=32800'
+if ($serverProcess.Name -ne 'node.exe' -or $serverProcess.CommandLine -notmatch 'src[\\/]server\.js') {
+  throw '不是预期Node服务'
+}
+$taskHead = (git rev-parse HEAD).Trim()
+$taskNode = (Get-Command node.exe).Source
+$env:PORT = '5177'
+$env:DATA_DIR = Join-Path $projectPath 'data'
+$env:DB_PATH = Join-Path $projectPath 'data\liming-local.sqlite'
+$env:APP_VERSION = '20261209-course-type-history'
+$env:APP_GIT_COMMIT = $taskHead
+New-Item -ItemType Directory -Force -Path '.tuoguan-local\course-type-history' | Out-Null
+Stop-Process -Id 32800
+Wait-Process -Id 32800 -ErrorAction SilentlyContinue
+Start-Process -FilePath $taskNode -ArgumentList 'src/server.js' -WorkingDirectory $projectPath -WindowStyle Hidden -RedirectStandardOutput (Join-Path $projectPath '.tuoguan-local\course-type-history\server.stdout.log') -RedirectStandardError (Join-Path $projectPath '.tuoguan-local\course-type-history\server.stderr.log')
+Start-Sleep -Seconds 3
+$updatedVersion = Invoke-RestMethod http://127.0.0.1:5177/api/version
+$updatedVersion
+if ($updatedVersion.git_commit -ne $taskHead -or $updatedVersion.app_version -ne '20261209-course-type-history' -or $updatedVersion.source_dirty) {
+  throw '版本未核对通过，请查看启动日志'
+}
+Get-NetTCPConnection -LocalPort 5177 -State Listen | Select-Object OwningProcess
+```
+
+通过后浏览器重新登录并刷新；前端资源参数应为 `20261209-course-type-history`。本轮没有部署正式服务器，也没有对线上真实课程进行验收。
+
 ## 2026-11-12 课时详情精确批量类型
 
 完成时间：2026-11-12 11:13（北京时间）。类型选定后使用共享弹窗选择“仅修改本节／修改当前弹窗全部／取消”。范围来自当前教师、日期筛选下实际展示的课程ID；取消不提交，弹窗之外的课程、教师和学生集合不变。
