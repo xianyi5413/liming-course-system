@@ -60,6 +60,34 @@ node --test --test-concurrency=1 --test-name-pattern='compact backup records|com
 
 布局与最后状态断言补充后，分别以 `compact data-center cards`、`compact backup records`再次定向复测；独立计数仍为10（Edge9、API1）。
 
+### 本地5177手工更新
+
+2026-12-09 13:31（北京时间）核对：监听PID为39000，命令为 `node src/server.js`，工作目录为本项目，进程没有DATA_DIR／DB_PATH覆盖，数据库为本项目 `data/liming-local.sqlite`。后端仍返回版本 `20261203-unified-detail-copy`、SHA `e326ba73cb3e178fdc3cd77f7d7180f54cb4bb16`；HTML中的app.js和styles.css参数已是 `20261209-notice-backup-optimization`，需重启完成前后端统一。真实52张表仍无变化。
+
+自动审批拒绝“停止已核实的PID39000并隐藏启动新版5177”，仅返回 `blocked by policy`，没有更具体说明；没有换工具重试或绕过。因此本轮无法声称本地5177后端已更新，需用户自行执行以下PowerShell步骤。若版本或PID已变，命令会停止，请重新核对进程，勿盲目结束其他程序。
+
+```powershell
+Set-Location -LiteralPath 'E:\Learning-学习\按软件分类\GitHubProjects\liming-course-system'
+$oldVersion = Invoke-RestMethod http://127.0.0.1:5177/api/version
+$oldListener = Get-NetTCPConnection -LocalPort 5177 -State Listen
+if ($oldVersion.git_commit -ne 'e326ba73cb3e178fdc3cd77f7d7180f54cb4bb16' -or $oldListener.OwningProcess -ne 39000) { throw '运行版本已变，请重新核对进程' }
+Stop-Process -Id 39000
+Wait-Process -Id 39000 -Timeout 10 -ErrorAction SilentlyContinue
+$env:PORT = '5177'
+$env:DATA_DIR = Join-Path (Get-Location) 'data'
+$env:DB_PATH = Join-Path $env:DATA_DIR 'liming-local.sqlite'
+$env:APP_VERSION = '20261209-notice-backup-optimization'
+$env:APP_GIT_COMMIT = (git rev-parse HEAD).Trim()
+New-Item -ItemType Directory -Force '.tuoguan-local/backup-optimization' | Out-Null
+Start-Process -FilePath 'D:\Program Files\nodejs\node.exe' -ArgumentList 'src/server.js' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -RedirectStandardOutput '.tuoguan-local/backup-optimization/5177.stdout.log' -RedirectStandardError '.tuoguan-local/backup-optimization/5177.stderr.log'
+Start-Sleep -Seconds 2
+Invoke-RestMethod http://127.0.0.1:5177/api/version
+Get-NetTCPConnection -LocalPort 5177 -State Listen | Select-Object LocalPort,OwningProcess
+Get-Content -Encoding UTF8 '.tuoguan-local/backup-optimization/5177.stdout.log'
+```
+
+应看到新版本、当前 `git rev-parse HEAD`、本项目数据库路径及新PID，再刷新Edge。另发现两条9／10月的历史备份记录仍标为creating，均无job PID且没有运行中的导出进程，本轮未修改或删除，后续可人工核对。
+
 ## 备份
 
 ```powershell
