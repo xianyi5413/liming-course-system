@@ -1,7 +1,7 @@
 {
   "baseline_commit": "9d2d86c51f1a38cf0e6a98816713ac7083463dbe",
   "environment": "Windows / Node 24.15.0 / AMD Ryzen 7 7735HS",
-  "synthetic_only": true,
+  "synthetic_only": false,
   "complete": true,
   "runs": [
     {
@@ -2074,5 +2074,1553 @@
       ],
       "progress": 100
     }
-  ]
+  ],
+  "real_snapshot_20261209": {
+    "completed_beijing": "2026-12-09 13:28",
+    "baseline_commit": "e326ba73cb3e178fdc3cd77f7d7180f54cb4bb16",
+    "environment": "Windows / Node 24.15.0 / AMD Ryzen 7 7735HS",
+    "database_bytes": 11485184,
+    "format_version": 15,
+    "tuoguan_text_version": 7,
+    "selected_deflate_level": 6,
+    "contains_cell_values": false,
+    "contains_authentication_hashes": false,
+    "method": "Same immutable online SQLite snapshot; isolated per-process runs; 3 steady-state samples per group; preliminary cold/concurrent diagnostics kept separately. Restore timings are a separate single paired run after warm-up. Nested phase timings must not be summed.",
+    "runs": [
+      {
+        "sample": "baseline-logs-3",
+        "group": "before_logs",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 8600902,
+        "total_ms": 7250.24,
+        "phases_ms": {
+          "assertDataPreflight": 7.613299999999981,
+          "sourceDataFromDb": 71.69810000000001,
+          "sha256": 280.72469999996997,
+          "addMapping": 312.9921000000372,
+          "worksheetXml": 1329.2853999999988,
+          "deflate": 785.9310999999998,
+          "crc32": 380.7735999999977,
+          "zipStore": 1407.5514000000003,
+          "createWorkbook": 2737.5689,
+          "parseWorkbook": 1703.6035999999995,
+          "validateWorkbookStructure": 3248.5439000000006,
+          "visibleRecords": 167.42009999999988,
+          "buildVisibleSheet": 303.9679000000004
+        },
+        "write_ms": 3.2485999999998967,
+        "sql_prepares": 141,
+        "peak_rss_kib": 1063464
+      },
+      {
+        "sample": "baseline-logs-4",
+        "group": "before_logs",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 8600902,
+        "total_ms": 8212.1376,
+        "phases_ms": {
+          "assertDataPreflight": 8.453600000000023,
+          "sourceDataFromDb": 72.20729999999998,
+          "sha256": 318.12739999993573,
+          "addMapping": 335.8347000000083,
+          "worksheetXml": 1838.3922999999995,
+          "deflate": 712.5417999999991,
+          "crc32": 381.1781999999994,
+          "zipStore": 1321.2298999999998,
+          "createWorkbook": 3160.9313,
+          "parseWorkbook": 1731.9768000000004,
+          "validateWorkbookStructure": 3341.1571999999996,
+          "visibleRecords": 181.40550000000013,
+          "buildVisibleSheet": 335.7095999999998
+        },
+        "write_ms": 5.508300000001327,
+        "sql_prepares": 141,
+        "peak_rss_kib": 1066396
+      },
+      {
+        "sample": "baseline-logs-5",
+        "group": "before_logs",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 8600902,
+        "total_ms": 7480.1476,
+        "phases_ms": {
+          "assertDataPreflight": 23.711299999999994,
+          "sourceDataFromDb": 104.38980000000004,
+          "sha256": 333.3100000000327,
+          "addMapping": 398.3077999999996,
+          "worksheetXml": 1344.1925000000006,
+          "deflate": 713.1595000000016,
+          "crc32": 374.70420000000104,
+          "zipStore": 1308.8516,
+          "createWorkbook": 2653.8294999999994,
+          "parseWorkbook": 1593.5901999999996,
+          "validateWorkbookStructure": 3103.3586000000005,
+          "visibleRecords": 231.05809999999985,
+          "buildVisibleSheet": 387.1454
+        },
+        "write_ms": 50.01230000000032,
+        "sql_prepares": 141,
+        "peak_rss_kib": 1065588
+      },
+      {
+        "sample": "optimized-logs-2",
+        "group": "after_logs",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 6778545,
+        "total_ms": 4598.4502,
+        "phases_ms": {
+          "assertDataPreflight": 8.363399999999999,
+          "sourceDataFromDb": 68.6817,
+          "sha256": 267.0321999999924,
+          "addMapping": 258.4404000000244,
+          "worksheetXml": 308.40599999999995,
+          "deflate": 570.7042999999994,
+          "crc32": 13.586699999999382,
+          "zipStore": 644.6001000000001,
+          "createWorkbook": 1034.8236,
+          "parseWorkbook": 1161.8138999999996,
+          "validateWorkbookStructure": 2310.7377,
+          "visibleRecords": 158.58450000000005,
+          "buildVisibleSheet": 274.6032
+        },
+        "write_ms": 5.290399999999863,
+        "sql_prepares": 141,
+        "peak_rss_kib": 614796
+      },
+      {
+        "sample": "optimized-logs-3",
+        "group": "after_logs",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 6778545,
+        "total_ms": 4532.4589,
+        "phases_ms": {
+          "assertDataPreflight": 8.153599999999997,
+          "sourceDataFromDb": 67.40530000000001,
+          "sha256": 273.4798999999948,
+          "addMapping": 297.10060000002363,
+          "worksheetXml": 312.3240999999996,
+          "deflate": 567.704299999999,
+          "crc32": 13.998900000000958,
+          "zipStore": 644.1949999999999,
+          "createWorkbook": 1037.5551,
+          "parseWorkbook": 1094.7639,
+          "validateWorkbookStructure": 2177.0168,
+          "visibleRecords": 176.55060000000023,
+          "buildVisibleSheet": 312.3646
+        },
+        "write_ms": 2.4625000000005457,
+        "sql_prepares": 141,
+        "peak_rss_kib": 615504
+      },
+      {
+        "sample": "optimized-logs-4",
+        "group": "after_logs",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 6778545,
+        "total_ms": 5433.8801,
+        "phases_ms": {
+          "assertDataPreflight": 12.360900000000015,
+          "sourceDataFromDb": 156.31800000000004,
+          "sha256": 338.71239999998033,
+          "addMapping": 421.5081000000357,
+          "worksheetXml": 392.55700000000024,
+          "deflate": 632.1586000000007,
+          "crc32": 14.893600000000788,
+          "zipStore": 724.8047000000001,
+          "createWorkbook": 1203.8011999999999,
+          "parseWorkbook": 1207.0051000000003,
+          "validateWorkbookStructure": 2328.5249,
+          "visibleRecords": 258.03330000000017,
+          "buildVisibleSheet": 424.0120999999998
+        },
+        "write_ms": 2.590900000000147,
+        "sql_prepares": 141,
+        "peak_rss_kib": 616552
+      },
+      {
+        "sample": "baseline-no-logs-2",
+        "group": "before_no_logs",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 5289723,
+        "total_ms": 4557.663,
+        "phases_ms": {
+          "assertDataPreflight": 10.917300000000012,
+          "sourceDataFromDb": 28.006699999999995,
+          "sha256": 145.41879999998957,
+          "addMapping": 198.19540000001643,
+          "worksheetXml": 818.847999999999,
+          "deflate": 429.6388000000002,
+          "crc32": 246.71070000000054,
+          "zipStore": 829.4517000000001,
+          "createWorkbook": 1649.0506,
+          "parseWorkbook": 1100.3554999999997,
+          "validateWorkbookStructure": 2080.2923000000005,
+          "visibleRecords": 136.2369,
+          "buildVisibleSheet": 117.52080000000001
+        },
+        "write_ms": 5.091400000000249,
+        "sql_prepares": 140,
+        "peak_rss_kib": 710632
+      },
+      {
+        "sample": "baseline-no-logs-3",
+        "group": "before_no_logs",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 5289723,
+        "total_ms": 4645.5918,
+        "phases_ms": {
+          "assertDataPreflight": 9.051700000000011,
+          "sourceDataFromDb": 29.07159999999999,
+          "sha256": 156.3600000000058,
+          "addMapping": 230.71460000001173,
+          "worksheetXml": 885.1210000000003,
+          "deflate": 442.0332000000012,
+          "crc32": 230.41620000000012,
+          "zipStore": 828.1738,
+          "createWorkbook": 1714.129,
+          "parseWorkbook": 1028.7158,
+          "validateWorkbookStructure": 2060.3367,
+          "visibleRecords": 138.68840000000034,
+          "buildVisibleSheet": 117.43720000000002
+        },
+        "write_ms": 2.4983000000001994,
+        "sql_prepares": 140,
+        "peak_rss_kib": 710444
+      },
+      {
+        "sample": "baseline-no-logs-4",
+        "group": "before_no_logs",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 5289723,
+        "total_ms": 4708.352999999999,
+        "phases_ms": {
+          "assertDataPreflight": 8.673300000000012,
+          "sourceDataFromDb": 30.506999999999977,
+          "sha256": 163.01470000001177,
+          "addMapping": 213.8157999999935,
+          "worksheetXml": 880.6284000000007,
+          "deflate": 448.6323000000002,
+          "crc32": 241.98920000000135,
+          "zipStore": 855.0203000000001,
+          "createWorkbook": 1736.5314999999998,
+          "parseWorkbook": 1032.0072,
+          "validateWorkbookStructure": 2079.9386000000004,
+          "visibleRecords": 147.21630000000005,
+          "buildVisibleSheet": 127.9859000000003
+        },
+        "write_ms": 5.3906000000006316,
+        "sql_prepares": 140,
+        "peak_rss_kib": 711056
+      },
+      {
+        "sample": "optimized-no-logs-1",
+        "group": "after_no_logs",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 4096855,
+        "total_ms": 3057.6307,
+        "phases_ms": {
+          "assertDataPreflight": 9.306700000000006,
+          "sourceDataFromDb": 31.8998,
+          "sha256": 176.50960000001805,
+          "addMapping": 251.71510000001047,
+          "worksheetXml": 212.84230000000002,
+          "deflate": 331.5645000000004,
+          "crc32": 7.9125000000008185,
+          "zipStore": 369.8439000000001,
+          "createWorkbook": 624.3735999999999,
+          "parseWorkbook": 741.0342,
+          "validateWorkbookStructure": 1445.2442,
+          "visibleRecords": 175.88200000000015,
+          "buildVisibleSheet": 144.6323000000001
+        },
+        "write_ms": 31.00789999999961,
+        "sql_prepares": 140,
+        "peak_rss_kib": 442404,
+        "restore_ms": 2269.1363999999994,
+        "restored": {
+          "tables": 46,
+          "all_fields_equal": true,
+          "visible_business_equal": true,
+          "integrity": "ok",
+          "foreign_keys": 0,
+          "format": 15,
+          "logs": false
+        }
+      },
+      {
+        "sample": "optimized-no-logs-2",
+        "group": "after_no_logs",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 4096855,
+        "total_ms": 3010.9268,
+        "phases_ms": {
+          "assertDataPreflight": 10.543499999999995,
+          "sourceDataFromDb": 28.674900000000008,
+          "sha256": 155.81539999993015,
+          "addMapping": 197.22030000007464,
+          "worksheetXml": 240.1035000000004,
+          "deflate": 348.9367999999995,
+          "crc32": 8.320500000000266,
+          "zipStore": 388.97249999999985,
+          "createWorkbook": 673.1723000000001,
+          "parseWorkbook": 757.7912999999999,
+          "validateWorkbookStructure": 1452.6159000000002,
+          "visibleRecords": 141.839,
+          "buildVisibleSheet": 120.40690000000006
+        },
+        "write_ms": 4.631000000000313,
+        "sql_prepares": 140,
+        "peak_rss_kib": 442240
+      },
+      {
+        "sample": "optimized-no-logs-3",
+        "group": "after_no_logs",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 4096855,
+        "total_ms": 2839.1499,
+        "phases_ms": {
+          "assertDataPreflight": 7.9298,
+          "sourceDataFromDb": 28.88810000000001,
+          "sha256": 165.90249999993637,
+          "addMapping": 207.22050000005834,
+          "worksheetXml": 208.39450000000033,
+          "deflate": 330.45690000000036,
+          "crc32": 8.052400000000944,
+          "zipStore": 369.40880000000016,
+          "createWorkbook": 618.2246000000001,
+          "parseWorkbook": 729.7411,
+          "validateWorkbookStructure": 1404.5665,
+          "visibleRecords": 129.65500000000017,
+          "buildVisibleSheet": 121.28560000000013
+        },
+        "write_ms": 4.2234999999996035,
+        "sql_prepares": 140,
+        "peak_rss_kib": 442108
+      }
+    ],
+    "compression": [
+      {
+        "sample": "optimized-logs-level3",
+        "group": "compression",
+        "include_operation_logs": true,
+        "level": 3,
+        "bytes": 7548733,
+        "total_ms": 4139.5566,
+        "phases_ms": {
+          "assertDataPreflight": 7.833299999999994,
+          "sourceDataFromDb": 70.52600000000001,
+          "sha256": 250.41979999997284,
+          "addMapping": 260.89160000003085,
+          "worksheetXml": 306.1617999999987,
+          "deflate": 215.52060000000074,
+          "crc32": 13.576099999999542,
+          "zipStore": 288.60109999999986,
+          "createWorkbook": 675.2682,
+          "parseWorkbook": 1067.5963000000002,
+          "validateWorkbookStructure": 2231.5038999999997,
+          "visibleRecords": 163.96599999999995,
+          "buildVisibleSheet": 282.2220999999997
+        },
+        "write_ms": 5.394199999999728,
+        "sql_prepares": 141,
+        "peak_rss_kib": 617324
+      },
+      {
+        "sample": "optimized-logs-level9",
+        "group": "compression",
+        "include_operation_logs": true,
+        "level": 9,
+        "bytes": 6491413,
+        "total_ms": 6515.9228,
+        "phases_ms": {
+          "assertDataPreflight": 8.750099999999989,
+          "sourceDataFromDb": 73.00750000000002,
+          "sha256": 261.89999999997235,
+          "addMapping": 282.20820000005165,
+          "worksheetXml": 357.37049999999977,
+          "deflate": 2271.0890000000013,
+          "crc32": 13.593300000000454,
+          "zipStore": 2348.2416000000003,
+          "createWorkbook": 2784.9142,
+          "parseWorkbook": 1108.2030999999997,
+          "validateWorkbookStructure": 2384.6295,
+          "visibleRecords": 165.48040000000015,
+          "buildVisibleSheet": 301.4100000000002
+        },
+        "write_ms": 2.7367999999996755,
+        "sql_prepares": 141,
+        "peak_rss_kib": 591324
+      },
+      {
+        "sample": "optimized-no-logs-level3",
+        "group": "compression",
+        "include_operation_logs": false,
+        "level": 3,
+        "bytes": 4566342,
+        "total_ms": 2815.801,
+        "phases_ms": {
+          "assertDataPreflight": 8.608399999999989,
+          "sourceDataFromDb": 30.393100000000004,
+          "sha256": 163.5028000000175,
+          "addMapping": 216.52999999999224,
+          "worksheetXml": 244.17839999999956,
+          "deflate": 159.8527999999999,
+          "crc32": 9.338100000001532,
+          "zipStore": 202.6520999999998,
+          "createWorkbook": 488.3729000000001,
+          "parseWorkbook": 707.0144,
+          "validateWorkbookStructure": 1406.1932,
+          "visibleRecords": 146.93860000000024,
+          "buildVisibleSheet": 135.48960000000025
+        },
+        "write_ms": 1.8629000000000815,
+        "sql_prepares": 140,
+        "peak_rss_kib": 444436
+      },
+      {
+        "sample": "optimized-no-logs-level9",
+        "group": "compression",
+        "include_operation_logs": false,
+        "level": 9,
+        "bytes": 3938983,
+        "total_ms": 4095.825,
+        "phases_ms": {
+          "assertDataPreflight": 8.607200000000006,
+          "sourceDataFromDb": 30.582899999999995,
+          "sha256": 158.8285999999922,
+          "addMapping": 209.73260000001574,
+          "worksheetXml": 220.26719999999932,
+          "deflate": 1543.1302999999998,
+          "crc32": 8.343900000001213,
+          "zipStore": 1586.3140999999998,
+          "createWorkbook": 1846.1125000000002,
+          "parseWorkbook": 678.6075999999998,
+          "validateWorkbookStructure": 1368.9678,
+          "visibleRecords": 142.11590000000018,
+          "buildVisibleSheet": 127.31199999999995
+        },
+        "write_ms": 1.8350000000000364,
+        "sql_prepares": 140,
+        "peak_rss_kib": 444728
+      }
+    ],
+    "exploration": [
+      {
+        "sample": "baseline-logs-1",
+        "group": "preliminary_not_in_median",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 8600902,
+        "total_ms": 13789.0551,
+        "phases_ms": {
+          "assertDataPreflight": 15.570099999999968,
+          "sourceDataFromDb": 140.63810000000007,
+          "sha256": 528.098300000071,
+          "addMapping": 619.1705999999795,
+          "worksheetXml": 2512.9663999999993,
+          "deflate": 1245.1598000000022,
+          "crc32": 669.2122999999992,
+          "zipStore": 2355.5984000000008,
+          "parseWorkbook": 3307.9355000000005,
+          "validateWorkbookStructure": 6295.408399999999,
+          "visibleRecords": 342.6791000000004,
+          "buildVisibleSheet": 585.2695999999997
+        },
+        "write_ms": 7.019799999998213,
+        "sql_prepares": 141,
+        "peak_rss_kib": 1063652,
+        "restore_ms": 10398.331600000001,
+        "restored": {
+          "tables": 46,
+          "all_fields_equal": true,
+          "visible_business_equal": true,
+          "integrity": "ok",
+          "foreign_keys": 0,
+          "format": 15,
+          "logs": true,
+          "custody_settlement": 0
+        }
+      },
+      {
+        "sample": "baseline-logs-2",
+        "group": "preliminary_not_in_median",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 8600902,
+        "total_ms": 16637.951800000003,
+        "phases_ms": {
+          "assertDataPreflight": 16.07420000000002,
+          "sourceDataFromDb": 146.3182,
+          "sha256": 587.0640999999632,
+          "addMapping": 644.3683000000192,
+          "worksheetXml": 3258.5439000000024,
+          "deflate": 1634.314199999999,
+          "crc32": 695.3474000000006,
+          "zipStore": 2832.1027000000004,
+          "parseWorkbook": 3833.2489000000005,
+          "validateWorkbookStructure": 7743.648599999999,
+          "visibleRecords": 364.8034000000001,
+          "buildVisibleSheet": 704.3740999999998
+        },
+        "write_ms": 5.821899999999005,
+        "sql_prepares": 141,
+        "peak_rss_kib": 1066600
+      },
+      {
+        "sample": "baseline-no-logs-1",
+        "group": "preliminary_not_in_median",
+        "include_operation_logs": false,
+        "level": 6,
+        "bytes": 5289723,
+        "total_ms": 10074.562100000001,
+        "phases_ms": {
+          "assertDataPreflight": 36.26099999999997,
+          "sourceDataFromDb": 55.59659999999997,
+          "sha256": 400.16320000001133,
+          "addMapping": 537.9037000000262,
+          "worksheetXml": 2001.1581999999999,
+          "deflate": 821.8909000000021,
+          "crc32": 430.4991999999993,
+          "zipStore": 1571.7997999999998,
+          "parseWorkbook": 2166.867799999999,
+          "validateWorkbookStructure": 4109.1206,
+          "visibleRecords": 352.6470999999992,
+          "buildVisibleSheet": 313.5555999999998
+        },
+        "write_ms": 30.201900000000023,
+        "sql_prepares": 140,
+        "peak_rss_kib": 709164,
+        "restore_ms": 7286.5324,
+        "restored": {
+          "tables": 46,
+          "all_fields_equal": true,
+          "visible_business_equal": true,
+          "integrity": "ok",
+          "foreign_keys": 0,
+          "format": 15,
+          "logs": false,
+          "custody_settlement": 0
+        }
+      },
+      {
+        "sample": "optimized-logs-1",
+        "group": "preliminary_not_in_median",
+        "include_operation_logs": true,
+        "level": 6,
+        "bytes": 6778545,
+        "total_ms": 4892.8439,
+        "phases_ms": {
+          "assertDataPreflight": 9.888900000000007,
+          "sourceDataFromDb": 95.21610000000001,
+          "sha256": 314.7861000000073,
+          "addMapping": 307.4416000000125,
+          "worksheetXml": 405.93149999999923,
+          "deflate": 565.9703000000004,
+          "crc32": 14.715399999999136,
+          "zipStore": 641.0863000000002,
+          "parseWorkbook": 1187.7530000000002,
+          "validateWorkbookStructure": 2315.9144000000006,
+          "visibleRecords": 170.7057999999999,
+          "buildVisibleSheet": 303.05860000000007
+        },
+        "write_ms": 2.885699999999815,
+        "sql_prepares": 141,
+        "peak_rss_kib": 614932,
+        "restore_ms": 3780.4031999999997,
+        "restored": {
+          "tables": 46,
+          "all_fields_equal": true,
+          "visible_business_equal": true,
+          "integrity": "ok",
+          "foreign_keys": 0,
+          "format": 15,
+          "logs": true
+        }
+      }
+    ],
+    "restore_timings": [
+      {
+        "kind": "baseline",
+        "include_operation_logs": true,
+        "restore_ms": 5236.5738,
+        "integrity": "ok",
+        "foreign_keys": 0
+      },
+      {
+        "kind": "optimized",
+        "include_operation_logs": true,
+        "restore_ms": 3821.0355000000004,
+        "integrity": "ok",
+        "foreign_keys": 0
+      },
+      {
+        "kind": "baseline",
+        "include_operation_logs": false,
+        "restore_ms": 3173.2065000000002,
+        "integrity": "ok",
+        "foreign_keys": 0
+      },
+      {
+        "kind": "optimized",
+        "include_operation_logs": false,
+        "restore_ms": 2405.7167,
+        "integrity": "ok",
+        "foreign_keys": 0
+      }
+    ],
+    "integrity": [
+      {
+        "include_operation_logs": true,
+        "table_count": 46,
+        "baseline_optimized_payloads_equal": true,
+        "export_verify_restore_reexport": {
+          "tables": 46,
+          "all_fields_equal": true,
+          "visible_business_equal": true,
+          "integrity": "ok",
+          "foreign_keys": 0,
+          "format": 15,
+          "logs": true
+        }
+      },
+      {
+        "include_operation_logs": false,
+        "table_count": 46,
+        "baseline_optimized_payloads_equal": true,
+        "export_verify_restore_reexport": {
+          "tables": 46,
+          "all_fields_equal": true,
+          "visible_business_equal": true,
+          "integrity": "ok",
+          "foreign_keys": 0,
+          "format": 15,
+          "logs": false
+        }
+      }
+    ],
+    "members": {
+      "before_logs": [
+        {
+          "name": "[Content_Types].xml",
+          "sheet": null,
+          "compressed": 357,
+          "expanded": 4627
+        },
+        {
+          "name": "_rels/.rels",
+          "sheet": null,
+          "compressed": 164,
+          "expanded": 278
+        },
+        {
+          "name": "xl/workbook.xml",
+          "sheet": null,
+          "compressed": 714,
+          "expanded": 2058
+        },
+        {
+          "name": "xl/_rels/workbook.xml.rels",
+          "sheet": null,
+          "compressed": 355,
+          "expanded": 4538
+        },
+        {
+          "name": "xl/styles.xml",
+          "sheet": null,
+          "compressed": 398,
+          "expanded": 915
+        },
+        {
+          "name": "xl/worksheets/sheet1.xml",
+          "sheet": "导出说明",
+          "compressed": 2254,
+          "expanded": 8633
+        },
+        {
+          "name": "xl/worksheets/sheet2.xml",
+          "sheet": "托管学生",
+          "compressed": 1491,
+          "expanded": 13030
+        },
+        {
+          "name": "xl/worksheets/sheet3.xml",
+          "sheet": "托管每日签到",
+          "compressed": 19337,
+          "expanded": 282311
+        },
+        {
+          "name": "xl/worksheets/sheet4.xml",
+          "sheet": "托管充值流水",
+          "compressed": 1889,
+          "expanded": 16222
+        },
+        {
+          "name": "xl/worksheets/sheet5.xml",
+          "sheet": "托管收费规则",
+          "compressed": 844,
+          "expanded": 3889
+        },
+        {
+          "name": "xl/worksheets/sheet6.xml",
+          "sheet": "所有课程数据",
+          "compressed": 88017,
+          "expanded": 1451722
+        },
+        {
+          "name": "xl/worksheets/sheet7.xml",
+          "sheet": "所有学生费用明细",
+          "compressed": 244143,
+          "expanded": 3913572
+        },
+        {
+          "name": "xl/worksheets/sheet8.xml",
+          "sheet": "所有充值记录",
+          "compressed": 16025,
+          "expanded": 210042
+        },
+        {
+          "name": "xl/worksheets/sheet9.xml",
+          "sheet": "期初余额",
+          "compressed": 2018,
+          "expanded": 15704
+        },
+        {
+          "name": "xl/worksheets/sheet10.xml",
+          "sheet": "所有学生单价",
+          "compressed": 49557,
+          "expanded": 723387
+        },
+        {
+          "name": "xl/worksheets/sheet11.xml",
+          "sheet": "所有班级管理",
+          "compressed": 13844,
+          "expanded": 188547
+        },
+        {
+          "name": "xl/worksheets/sheet12.xml",
+          "sheet": "学生档案",
+          "compressed": 12762,
+          "expanded": 232427
+        },
+        {
+          "name": "xl/worksheets/sheet13.xml",
+          "sheet": "所有教师车费明细",
+          "compressed": 5513,
+          "expanded": 68747
+        },
+        {
+          "name": "xl/worksheets/sheet14.xml",
+          "sheet": "所有教师课时明细",
+          "compressed": 97359,
+          "expanded": 1514238
+        },
+        {
+          "name": "xl/worksheets/sheet15.xml",
+          "sheet": "所有教师薪资规则",
+          "compressed": 13873,
+          "expanded": 178489
+        },
+        {
+          "name": "xl/worksheets/sheet16.xml",
+          "sheet": "教师档案",
+          "compressed": 1672,
+          "expanded": 13995
+        },
+        {
+          "name": "xl/worksheets/sheet17.xml",
+          "sheet": "员工",
+          "compressed": 942,
+          "expanded": 5083
+        },
+        {
+          "name": "xl/worksheets/sheet18.xml",
+          "sheet": "所有员工薪资",
+          "compressed": 1262,
+          "expanded": 10245
+        },
+        {
+          "name": "xl/worksheets/sheet19.xml",
+          "sheet": "所有员工考勤",
+          "compressed": 2037,
+          "expanded": 22569
+        },
+        {
+          "name": "xl/worksheets/sheet20.xml",
+          "sheet": "所有日常开销",
+          "compressed": 419,
+          "expanded": 993
+        },
+        {
+          "name": "xl/worksheets/sheet21.xml",
+          "sheet": "系统设置",
+          "compressed": 1028,
+          "expanded": 4832
+        },
+        {
+          "name": "xl/worksheets/sheet22.xml",
+          "sheet": "基础数据",
+          "compressed": 3189,
+          "expanded": 30293
+        },
+        {
+          "name": "xl/worksheets/sheet23.xml",
+          "sheet": "费用标准",
+          "compressed": 1082,
+          "expanded": 7108
+        },
+        {
+          "name": "xl/worksheets/sheet24.xml",
+          "sheet": "操作日志",
+          "compressed": 393038,
+          "expanded": 5663099
+        },
+        {
+          "name": "xl/worksheets/sheet25.xml",
+          "sheet": "角色管理",
+          "compressed": 1062,
+          "expanded": 4088
+        },
+        {
+          "name": "xl/worksheets/sheet26.xml",
+          "sheet": "账号管理",
+          "compressed": 1191,
+          "expanded": 8459
+        },
+        {
+          "name": "xl/worksheets/sheet27.xml",
+          "sheet": "__恢复元数据",
+          "compressed": 2721,
+          "expanded": 12002
+        },
+        {
+          "name": "xl/worksheets/sheet28.xml",
+          "sheet": "__关系映射",
+          "compressed": 7508759,
+          "expanded": 98619793
+        },
+        {
+          "name": "xl/worksheets/sheet29.xml",
+          "sheet": "__账号认证数据",
+          "compressed": 2246,
+          "expanded": 6832
+        },
+        {
+          "name": "xl/worksheets/sheet30.xml",
+          "sheet": "__长文本分片",
+          "compressed": 105008,
+          "expanded": 1212512
+        }
+      ],
+      "after_logs": [
+        {
+          "name": "[Content_Types].xml",
+          "sheet": null,
+          "compressed": 372,
+          "expanded": 4763
+        },
+        {
+          "name": "_rels/.rels",
+          "sheet": null,
+          "compressed": 164,
+          "expanded": 278
+        },
+        {
+          "name": "xl/workbook.xml",
+          "sheet": null,
+          "compressed": 714,
+          "expanded": 2058
+        },
+        {
+          "name": "xl/_rels/workbook.xml.rels",
+          "sheet": null,
+          "compressed": 373,
+          "expanded": 4680
+        },
+        {
+          "name": "xl/styles.xml",
+          "sheet": null,
+          "compressed": 398,
+          "expanded": 915
+        },
+        {
+          "name": "xl/worksheets/sheet1.xml",
+          "sheet": "导出说明",
+          "compressed": 870,
+          "expanded": 3756
+        },
+        {
+          "name": "xl/worksheets/sheet2.xml",
+          "sheet": "托管学生",
+          "compressed": 1026,
+          "expanded": 6107
+        },
+        {
+          "name": "xl/worksheets/sheet3.xml",
+          "sheet": "托管每日签到",
+          "compressed": 17877,
+          "expanded": 146366
+        },
+        {
+          "name": "xl/worksheets/sheet4.xml",
+          "sheet": "托管充值流水",
+          "compressed": 1438,
+          "expanded": 8990
+        },
+        {
+          "name": "xl/worksheets/sheet5.xml",
+          "sheet": "托管收费规则",
+          "compressed": 557,
+          "expanded": 2223
+        },
+        {
+          "name": "xl/worksheets/sheet6.xml",
+          "sheet": "所有课程数据",
+          "compressed": 67712,
+          "expanded": 638934
+        },
+        {
+          "name": "xl/worksheets/sheet7.xml",
+          "sheet": "所有学生费用明细",
+          "compressed": 189528,
+          "expanded": 1863346
+        },
+        {
+          "name": "xl/worksheets/sheet8.xml",
+          "sheet": "所有充值记录",
+          "compressed": 12522,
+          "expanded": 107460
+        },
+        {
+          "name": "xl/worksheets/sheet9.xml",
+          "sheet": "期初余额",
+          "compressed": 1396,
+          "expanded": 8002
+        },
+        {
+          "name": "xl/worksheets/sheet10.xml",
+          "sheet": "所有学生单价",
+          "compressed": 38354,
+          "expanded": 332166
+        },
+        {
+          "name": "xl/worksheets/sheet11.xml",
+          "sheet": "所有班级管理",
+          "compressed": 9798,
+          "expanded": 81788
+        },
+        {
+          "name": "xl/worksheets/sheet12.xml",
+          "sheet": "学生档案",
+          "compressed": 9841,
+          "expanded": 106626
+        },
+        {
+          "name": "xl/worksheets/sheet13.xml",
+          "sheet": "所有教师车费明细",
+          "compressed": 4479,
+          "expanded": 35110
+        },
+        {
+          "name": "xl/worksheets/sheet14.xml",
+          "sheet": "所有教师课时明细",
+          "compressed": 74363,
+          "expanded": 699208
+        },
+        {
+          "name": "xl/worksheets/sheet15.xml",
+          "sheet": "所有教师薪资规则",
+          "compressed": 9830,
+          "expanded": 81372
+        },
+        {
+          "name": "xl/worksheets/sheet16.xml",
+          "sheet": "教师档案",
+          "compressed": 1174,
+          "expanded": 6714
+        },
+        {
+          "name": "xl/worksheets/sheet17.xml",
+          "sheet": "员工",
+          "compressed": 690,
+          "expanded": 3012
+        },
+        {
+          "name": "xl/worksheets/sheet18.xml",
+          "sheet": "所有员工薪资",
+          "compressed": 1005,
+          "expanded": 6460
+        },
+        {
+          "name": "xl/worksheets/sheet19.xml",
+          "sheet": "所有员工考勤",
+          "compressed": 1667,
+          "expanded": 12047
+        },
+        {
+          "name": "xl/worksheets/sheet20.xml",
+          "sheet": "所有日常开销",
+          "compressed": 348,
+          "expanded": 789
+        },
+        {
+          "name": "xl/worksheets/sheet21.xml",
+          "sheet": "系统设置",
+          "compressed": 611,
+          "expanded": 2471
+        },
+        {
+          "name": "xl/worksheets/sheet22.xml",
+          "sheet": "基础数据",
+          "compressed": 2446,
+          "expanded": 16096
+        },
+        {
+          "name": "xl/worksheets/sheet23.xml",
+          "sheet": "费用标准",
+          "compressed": 889,
+          "expanded": 4241
+        },
+        {
+          "name": "xl/worksheets/sheet24.xml",
+          "sheet": "操作日志",
+          "compressed": 252573,
+          "expanded": 2326531
+        },
+        {
+          "name": "xl/worksheets/sheet25.xml",
+          "sheet": "角色管理",
+          "compressed": 480,
+          "expanded": 1679
+        },
+        {
+          "name": "xl/worksheets/sheet26.xml",
+          "sheet": "账号管理",
+          "compressed": 820,
+          "expanded": 4203
+        },
+        {
+          "name": "xl/worksheets/sheet27.xml",
+          "sheet": "__恢复元数据",
+          "compressed": 977,
+          "expanded": 5423
+        },
+        {
+          "name": "xl/worksheets/sheet28.xml",
+          "sheet": "__关系映射",
+          "compressed": 4575540,
+          "expanded": 43489132
+        },
+        {
+          "name": "xl/worksheets/sheet29.xml",
+          "sheet": "__账号认证数据",
+          "compressed": 581,
+          "expanded": 2294
+        },
+        {
+          "name": "xl/worksheets/sheet30.xml",
+          "sheet": "__长文本分片",
+          "compressed": 1015,
+          "expanded": 6068
+        },
+        {
+          "name": "xl/sharedStrings.xml",
+          "sheet": null,
+          "compressed": 1491669,
+          "expanded": 10266902
+        }
+      ],
+      "before_no_logs": [
+        {
+          "name": "[Content_Types].xml",
+          "sheet": null,
+          "compressed": 357,
+          "expanded": 4627
+        },
+        {
+          "name": "_rels/.rels",
+          "sheet": null,
+          "compressed": 164,
+          "expanded": 278
+        },
+        {
+          "name": "xl/workbook.xml",
+          "sheet": null,
+          "compressed": 714,
+          "expanded": 2058
+        },
+        {
+          "name": "xl/_rels/workbook.xml.rels",
+          "sheet": null,
+          "compressed": 355,
+          "expanded": 4538
+        },
+        {
+          "name": "xl/styles.xml",
+          "sheet": null,
+          "compressed": 398,
+          "expanded": 915
+        },
+        {
+          "name": "xl/worksheets/sheet1.xml",
+          "sheet": "导出说明",
+          "compressed": 2283,
+          "expanded": 8674
+        },
+        {
+          "name": "xl/worksheets/sheet2.xml",
+          "sheet": "托管学生",
+          "compressed": 1491,
+          "expanded": 13030
+        },
+        {
+          "name": "xl/worksheets/sheet3.xml",
+          "sheet": "托管每日签到",
+          "compressed": 19337,
+          "expanded": 282311
+        },
+        {
+          "name": "xl/worksheets/sheet4.xml",
+          "sheet": "托管充值流水",
+          "compressed": 1889,
+          "expanded": 16222
+        },
+        {
+          "name": "xl/worksheets/sheet5.xml",
+          "sheet": "托管收费规则",
+          "compressed": 844,
+          "expanded": 3889
+        },
+        {
+          "name": "xl/worksheets/sheet6.xml",
+          "sheet": "所有课程数据",
+          "compressed": 88017,
+          "expanded": 1451722
+        },
+        {
+          "name": "xl/worksheets/sheet7.xml",
+          "sheet": "所有学生费用明细",
+          "compressed": 244143,
+          "expanded": 3913572
+        },
+        {
+          "name": "xl/worksheets/sheet8.xml",
+          "sheet": "所有充值记录",
+          "compressed": 16025,
+          "expanded": 210042
+        },
+        {
+          "name": "xl/worksheets/sheet9.xml",
+          "sheet": "期初余额",
+          "compressed": 2018,
+          "expanded": 15704
+        },
+        {
+          "name": "xl/worksheets/sheet10.xml",
+          "sheet": "所有学生单价",
+          "compressed": 49557,
+          "expanded": 723387
+        },
+        {
+          "name": "xl/worksheets/sheet11.xml",
+          "sheet": "所有班级管理",
+          "compressed": 13844,
+          "expanded": 188547
+        },
+        {
+          "name": "xl/worksheets/sheet12.xml",
+          "sheet": "学生档案",
+          "compressed": 12762,
+          "expanded": 232427
+        },
+        {
+          "name": "xl/worksheets/sheet13.xml",
+          "sheet": "所有教师车费明细",
+          "compressed": 5513,
+          "expanded": 68747
+        },
+        {
+          "name": "xl/worksheets/sheet14.xml",
+          "sheet": "所有教师课时明细",
+          "compressed": 97359,
+          "expanded": 1514238
+        },
+        {
+          "name": "xl/worksheets/sheet15.xml",
+          "sheet": "所有教师薪资规则",
+          "compressed": 13873,
+          "expanded": 178489
+        },
+        {
+          "name": "xl/worksheets/sheet16.xml",
+          "sheet": "教师档案",
+          "compressed": 1672,
+          "expanded": 13995
+        },
+        {
+          "name": "xl/worksheets/sheet17.xml",
+          "sheet": "员工",
+          "compressed": 942,
+          "expanded": 5083
+        },
+        {
+          "name": "xl/worksheets/sheet18.xml",
+          "sheet": "所有员工薪资",
+          "compressed": 1262,
+          "expanded": 10245
+        },
+        {
+          "name": "xl/worksheets/sheet19.xml",
+          "sheet": "所有员工考勤",
+          "compressed": 2037,
+          "expanded": 22569
+        },
+        {
+          "name": "xl/worksheets/sheet20.xml",
+          "sheet": "所有日常开销",
+          "compressed": 419,
+          "expanded": 993
+        },
+        {
+          "name": "xl/worksheets/sheet21.xml",
+          "sheet": "系统设置",
+          "compressed": 1028,
+          "expanded": 4832
+        },
+        {
+          "name": "xl/worksheets/sheet22.xml",
+          "sheet": "基础数据",
+          "compressed": 3189,
+          "expanded": 30293
+        },
+        {
+          "name": "xl/worksheets/sheet23.xml",
+          "sheet": "费用标准",
+          "compressed": 1082,
+          "expanded": 7108
+        },
+        {
+          "name": "xl/worksheets/sheet24.xml",
+          "sheet": "操作日志",
+          "compressed": 442,
+          "expanded": 1146
+        },
+        {
+          "name": "xl/worksheets/sheet25.xml",
+          "sheet": "角色管理",
+          "compressed": 1062,
+          "expanded": 4088
+        },
+        {
+          "name": "xl/worksheets/sheet26.xml",
+          "sheet": "账号管理",
+          "compressed": 1191,
+          "expanded": 8459
+        },
+        {
+          "name": "xl/worksheets/sheet27.xml",
+          "sheet": "__恢复元数据",
+          "compressed": 2717,
+          "expanded": 11998
+        },
+        {
+          "name": "xl/worksheets/sheet28.xml",
+          "sheet": "__关系映射",
+          "compressed": 4590151,
+          "expanded": 61646284
+        },
+        {
+          "name": "xl/worksheets/sheet29.xml",
+          "sheet": "__账号认证数据",
+          "compressed": 2246,
+          "expanded": 6832
+        },
+        {
+          "name": "xl/worksheets/sheet30.xml",
+          "sheet": "__长文本分片",
+          "compressed": 105008,
+          "expanded": 1212512
+        }
+      ],
+      "after_no_logs": [
+        {
+          "name": "[Content_Types].xml",
+          "sheet": null,
+          "compressed": 372,
+          "expanded": 4763
+        },
+        {
+          "name": "_rels/.rels",
+          "sheet": null,
+          "compressed": 164,
+          "expanded": 278
+        },
+        {
+          "name": "xl/workbook.xml",
+          "sheet": null,
+          "compressed": 714,
+          "expanded": 2058
+        },
+        {
+          "name": "xl/_rels/workbook.xml.rels",
+          "sheet": null,
+          "compressed": 373,
+          "expanded": 4680
+        },
+        {
+          "name": "xl/styles.xml",
+          "sheet": null,
+          "compressed": 398,
+          "expanded": 915
+        },
+        {
+          "name": "xl/worksheets/sheet1.xml",
+          "sheet": "导出说明",
+          "compressed": 866,
+          "expanded": 3752
+        },
+        {
+          "name": "xl/worksheets/sheet2.xml",
+          "sheet": "托管学生",
+          "compressed": 1026,
+          "expanded": 6107
+        },
+        {
+          "name": "xl/worksheets/sheet3.xml",
+          "sheet": "托管每日签到",
+          "compressed": 17877,
+          "expanded": 146366
+        },
+        {
+          "name": "xl/worksheets/sheet4.xml",
+          "sheet": "托管充值流水",
+          "compressed": 1438,
+          "expanded": 8990
+        },
+        {
+          "name": "xl/worksheets/sheet5.xml",
+          "sheet": "托管收费规则",
+          "compressed": 557,
+          "expanded": 2223
+        },
+        {
+          "name": "xl/worksheets/sheet6.xml",
+          "sheet": "所有课程数据",
+          "compressed": 67712,
+          "expanded": 638934
+        },
+        {
+          "name": "xl/worksheets/sheet7.xml",
+          "sheet": "所有学生费用明细",
+          "compressed": 189528,
+          "expanded": 1863346
+        },
+        {
+          "name": "xl/worksheets/sheet8.xml",
+          "sheet": "所有充值记录",
+          "compressed": 12522,
+          "expanded": 107460
+        },
+        {
+          "name": "xl/worksheets/sheet9.xml",
+          "sheet": "期初余额",
+          "compressed": 1396,
+          "expanded": 8002
+        },
+        {
+          "name": "xl/worksheets/sheet10.xml",
+          "sheet": "所有学生单价",
+          "compressed": 38354,
+          "expanded": 332166
+        },
+        {
+          "name": "xl/worksheets/sheet11.xml",
+          "sheet": "所有班级管理",
+          "compressed": 9798,
+          "expanded": 81788
+        },
+        {
+          "name": "xl/worksheets/sheet12.xml",
+          "sheet": "学生档案",
+          "compressed": 9841,
+          "expanded": 106626
+        },
+        {
+          "name": "xl/worksheets/sheet13.xml",
+          "sheet": "所有教师车费明细",
+          "compressed": 4479,
+          "expanded": 35110
+        },
+        {
+          "name": "xl/worksheets/sheet14.xml",
+          "sheet": "所有教师课时明细",
+          "compressed": 74363,
+          "expanded": 699208
+        },
+        {
+          "name": "xl/worksheets/sheet15.xml",
+          "sheet": "所有教师薪资规则",
+          "compressed": 9830,
+          "expanded": 81372
+        },
+        {
+          "name": "xl/worksheets/sheet16.xml",
+          "sheet": "教师档案",
+          "compressed": 1174,
+          "expanded": 6714
+        },
+        {
+          "name": "xl/worksheets/sheet17.xml",
+          "sheet": "员工",
+          "compressed": 690,
+          "expanded": 3012
+        },
+        {
+          "name": "xl/worksheets/sheet18.xml",
+          "sheet": "所有员工薪资",
+          "compressed": 1005,
+          "expanded": 6460
+        },
+        {
+          "name": "xl/worksheets/sheet19.xml",
+          "sheet": "所有员工考勤",
+          "compressed": 1667,
+          "expanded": 12047
+        },
+        {
+          "name": "xl/worksheets/sheet20.xml",
+          "sheet": "所有日常开销",
+          "compressed": 348,
+          "expanded": 789
+        },
+        {
+          "name": "xl/worksheets/sheet21.xml",
+          "sheet": "系统设置",
+          "compressed": 611,
+          "expanded": 2471
+        },
+        {
+          "name": "xl/worksheets/sheet22.xml",
+          "sheet": "基础数据",
+          "compressed": 2446,
+          "expanded": 16096
+        },
+        {
+          "name": "xl/worksheets/sheet23.xml",
+          "sheet": "费用标准",
+          "compressed": 889,
+          "expanded": 4241
+        },
+        {
+          "name": "xl/worksheets/sheet24.xml",
+          "sheet": "操作日志",
+          "compressed": 355,
+          "expanded": 879
+        },
+        {
+          "name": "xl/worksheets/sheet25.xml",
+          "sheet": "角色管理",
+          "compressed": 479,
+          "expanded": 1652
+        },
+        {
+          "name": "xl/worksheets/sheet26.xml",
+          "sheet": "账号管理",
+          "compressed": 796,
+          "expanded": 4154
+        },
+        {
+          "name": "xl/worksheets/sheet27.xml",
+          "sheet": "__恢复元数据",
+          "compressed": 969,
+          "expanded": 5315
+        },
+        {
+          "name": "xl/worksheets/sheet28.xml",
+          "sheet": "__关系映射",
+          "compressed": 2875617,
+          "expanded": 27115697
+        },
+        {
+          "name": "xl/worksheets/sheet29.xml",
+          "sheet": "__账号认证数据",
+          "compressed": 572,
+          "expanded": 2287
+        },
+        {
+          "name": "xl/worksheets/sheet30.xml",
+          "sheet": "__长文本分片",
+          "compressed": 1014,
+          "expanded": 6066
+        },
+        {
+          "name": "xl/sharedStrings.xml",
+          "sheet": null,
+          "compressed": 762167,
+          "expanded": 4862816
+        }
+      ]
+    },
+    "source_row_counts": {
+      "tg_students": 18,
+      "tg_legacy_student_map": 0,
+      "tg_periods": 39,
+      "tg_rules": 6,
+      "tg_calendar": 69,
+      "tg_attendance": 649,
+      "tg_ledger": 635,
+      "tg_requests": 148,
+      "tg_audit": 365,
+      "tg_imports": 2,
+      "tg_import_sources": 28,
+      "tg_transfer_meta": 1,
+      "tg_transfer_keys": 1812,
+      "tg_transfer_baselines": 0,
+      "settings": 24,
+      "teachers": 29,
+      "students": 158,
+      "student_grade_stages": 65,
+      "pricing_standards": 21,
+      "student_pricing": 1365,
+      "teacher_salary_rules": 336,
+      "salary_tables": 47,
+      "salary_table_rules": 272,
+      "teacher_monthly_performance": 1,
+      "salary_table_templates": 6,
+      "salary_table_template_rules": 126,
+      "class_groups": 459,
+      "lessons": 1864,
+      "fee_overrides": 4681,
+      "recharge_records": 355,
+      "student_opening_balances": 42,
+      "teacher_adjustments": 8,
+      "teacher_adjustments_monthly": 74,
+      "teacher_travel_fees": 149,
+      "staff": 5,
+      "staff_salary_monthly": 28,
+      "staff_attendance": 51,
+      "operating_expenses": 0,
+      "roles": 5,
+      "role_permissions": 67,
+      "role_filter_presets": 3,
+      "users": 16,
+      "user_teacher_bindings": 10,
+      "user_page_permissions": 0,
+      "user_filter_presets": 0,
+      "operation_logs": 10367
+    }
+  },
+  "historical_runs_synthetic_only": true,
+  "scope_notes": "Top-level runs belong to the historical synthetic report; real_snapshot_20261209 contains aggregated isolated real-snapshot measurements, with no cell values or authentication hashes."
 }

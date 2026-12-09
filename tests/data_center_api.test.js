@@ -57,7 +57,20 @@ test("preflight detail and CSV expose safe role diagnostics only to data-center 
   const repaired = new DatabaseSync(databasePath); repaired.prepare("UPDATE users SET role='owner' WHERE id=?").run(inserted.lastInsertRowid); repaired.close();
   const rechecked = await fetch(`http://127.0.0.1:${port}/api/data-center/preflight`, { headers: { cookie: ownerCookie } }); const result = await rechecked.json(); assert.equal(rechecked.status, 200); assert.equal(result.ok, true);
 });
-test("owner creates and verifies a managed full Excel backup", async () => { const created = await fetch(`http://127.0.0.1:${port}/api/data-center/backups`, { method: "POST", headers: { cookie: ownerCookie, "content-type": "application/json" }, body: "{}" }); const data = await created.json(); assert.equal(created.status, 201); backupRecord = data.record; assert.equal(backupRecord.backup_format, "full_data_excel"); assert.equal(backupRecord.status, "success"); const verified = await fetch(`http://127.0.0.1:${port}/api/data-center/backups/${backupRecord.id}/verify`, { method: "POST", headers: { cookie: ownerCookie, "content-type": "application/json" }, body: "{}" }); assert.equal(verified.status, 200); });
+test("owner creates and verifies a managed full Excel backup", async () => {
+  const headers = { cookie: ownerCookie, "content-type": "application/json" };
+  const created = await fetch(`http://127.0.0.1:${port}/api/data-center/backups`, { method: "POST", headers, body: "{}" });
+  const data = await created.json(); assert.equal(created.status, 201); backupRecord = data.record;
+  assert.equal(backupRecord.backup_format, "full_data_excel"); assert.equal(backupRecord.status, "success");
+  const checkPolicy = record => { assert.equal(record.destination, "local"); assert.equal(record.task_type, "local_manual"); assert.equal(record.downloadable, true); };
+  checkPolicy(backupRecord); checkPolicy(data.records.find(row => row.id === backupRecord.id));
+  const verified = await fetch(`http://127.0.0.1:${port}/api/data-center/backups/${backupRecord.id}/verify`, { method: "POST", headers, body: "{}" });
+  assert.equal(verified.status, 200); checkPolicy((await verified.json()).record);
+  const polled = await fetch(`http://127.0.0.1:${port}/api/data-center/backups/${backupRecord.id}/job`, { headers });
+  assert.equal(polled.status, 200); checkPolicy((await polled.json()).record);
+  const metadata = await fetch(`http://127.0.0.1:${port}/api/data-center/backups/${backupRecord.id}`, { method: "PATCH", headers, body: JSON.stringify({ note: "合成下载资格检查" }) });
+  assert.equal(metadata.status, 200); checkPolicy((await metadata.json()).record);
+});
 test("managed backup download is private, no-store and parseable", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center/backups/${backupRecord.id}/download`, { headers: { cookie: ownerCookie } }); assert.equal(response.status, 200); assert.match(response.headers.get("cache-control"), /no-store/); assert.match(response.headers.get("content-disposition"), /attachment/); const bytes = Buffer.from(await response.arrayBuffer()); assert.equal(bytes.subarray(0, 2).toString(), "PK"); });
 test("remote download refuses records without both Baidu fs_id values", async () => {
   const db = new DatabaseSync(databasePath); db.prepare("UPDATE backup_records SET remote_path=?,remote_checksum_path=?,remote_file_id='',remote_checksum_file_id='' WHERE id=?").run("/apps/liming/backup.xlsx", "/apps/liming/backup.xlsx.sha256", backupRecord.id); db.close();

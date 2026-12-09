@@ -151,15 +151,34 @@ class BaiduClient {
     if (!metadata) throw new BaiduError(errorCode, errorCode === "BAIDU_CHECKSUM_METADATA_FAILED" ? "获取校验文件元信息失败" : "获取文件元信息失败", { provider_code: "EMPTY_LIST", http_status: 200 });
     return metadata;
   }
-  async downloadFromMetadata(metadata, { remotePath, errorCode = "BAIDU_FILE_DOWNLOAD_FAILED" } = {}) {
+  async downloadFromMetadata(metadata, { remotePath, errorCode = "BAIDU_FILE_DOWNLOAD_FAILED", maxBytes = Infinity } = {}) {
     const accessToken = await this.accessToken(); safeRemotePath(remotePath); const dlink = metadata?.dlink;
     if (!dlink) throw new BaiduError("BAIDU_DOWNLOAD_LINK_MISSING", "百度网盘未返回下载地址", { provider_code: "DLINK_MISSING", http_status: 200 });
     let response; let bytes;
     try {
       const downloadUrl = new URL(dlink); downloadUrl.searchParams.set("access_token", accessToken);
       response = await this.fetch(downloadUrl, { signal: AbortSignal.timeout(15_000), cache: "no-store", redirect: "follow", headers: { "User-Agent": "pan.baidu.com", Accept: "application/octet-stream,*/*" } });
-      bytes = Buffer.from(await response.arrayBuffer());
-    } catch {
+      if (Number(metadata?.size || 0) > maxBytes || Number(response.headers?.get?.("content-length") || 0) > maxBytes) {
+        await response.body?.cancel?.();
+        throw new BaiduError("BACKUP_DOWNLOAD_TOO_LARGE", "远端文件超过下载大小限制");
+      }
+      if (response.body?.getReader) {
+        const reader = response.body.getReader(); const chunks = []; let size = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read(); if (done) break;
+            size += value.length;
+            if (size > maxBytes) { await reader.cancel(); throw new BaiduError("BACKUP_DOWNLOAD_TOO_LARGE", "远端文件超过下载大小限制"); }
+            chunks.push(Buffer.from(value));
+          }
+        } finally { reader.releaseLock(); }
+        bytes = Buffer.concat(chunks, size);
+      } else {
+        bytes = Buffer.from(await response.arrayBuffer());
+        if (bytes.length > maxBytes) throw new BaiduError("BACKUP_DOWNLOAD_TOO_LARGE", "远端文件超过下载大小限制");
+      }
+    } catch (error) {
+      if (error.code === "BACKUP_DOWNLOAD_TOO_LARGE") throw error;
       throw new BaiduError(errorCode, errorCode === "BAIDU_CHECKSUM_DOWNLOAD_FAILED" ? "百度网盘校验文件下载失败" : "百度网盘文件下载失败", { provider_code: "DOWNLOAD_REQUEST_FAILED", http_status: 0 });
     }
     const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
@@ -170,9 +189,9 @@ class BaiduClient {
     if (!response.ok || providerError) throw new BaiduError(errorCode, errorCode === "BAIDU_CHECKSUM_DOWNLOAD_FAILED" ? "百度网盘校验文件下载失败" : "百度网盘文件下载失败", safeProviderDetails(response, providerError || {}));
     return bytes;
   }
-  async downloadFile({ fileId, remotePath, metadataErrorCode = "BAIDU_FILE_METADATA_FAILED", downloadErrorCode = "BAIDU_FILE_DOWNLOAD_FAILED" }) {
+  async downloadFile({ fileId, remotePath, metadataErrorCode = "BAIDU_FILE_METADATA_FAILED", downloadErrorCode = "BAIDU_FILE_DOWNLOAD_FAILED", maxBytes = Infinity }) {
     const metadata = await this.metadataByFileId(fileId, { errorCode: metadataErrorCode });
-    return this.downloadFromMetadata(metadata, { remotePath, errorCode: downloadErrorCode });
+    return this.downloadFromMetadata(metadata, { remotePath, errorCode: downloadErrorCode, maxBytes });
   }
   async deleteFile(remotePath, fileId = "") {
     const accessToken = await this.accessToken(); const target = safeRemotePath(remotePath); const url = new URL(`${this.endpoints.xpan}/file`); url.search = new URLSearchParams({ method: "filemanager", opera: "delete", async: "0", access_token: accessToken });
@@ -316,7 +335,7 @@ class BaiduBackupManager {
       throw new BaiduError(error.code || "BAIDU_PAIR_UPLOAD_FAILED", error.message || "百度网盘成对上传失败", { remote: result, cause_code: error.code || "BAIDU_PAIR_UPLOAD_FAILED", provider_code: String(error?.details?.provider_code || ""), http_status: Number(error?.details?.http_status || 0) });
     }
   }
-  async downloadVerified(record) { if (/\.enc$/i.test(record.remote_path || "")) throw new BaiduError("BAIDU_LEGACY_ENCRYPTED_BACKUP", "旧版加密远端备份不能作为普通 Excel 下载"); if (!record.remote_path) throw new BaiduError("BAIDU_REMOTE_EXCEL_MISSING", "远端 Excel 路径缺失"); if (!record.remote_checksum_path) throw new BaiduError("BAIDU_CHECKSUM_MISSING", "远端 SHA-256 校验文件路径缺失"); if (!record.remote_file_id || !record.remote_checksum_file_id) throw new BaiduError("BAIDU_REMOTE_FILE_ID_MISSING", "该旧备份缺少百度文件ID，无法执行远端下载校验，请重新生成一份百度备份。"); const excel = await this.client.downloadFile({ fileId: record.remote_file_id, remotePath: record.remote_path, metadataErrorCode: "BAIDU_FILE_METADATA_FAILED", downloadErrorCode: "BAIDU_FILE_DOWNLOAD_FAILED" }); const checksum = await this.client.downloadFile({ fileId: record.remote_checksum_file_id, remotePath: record.remote_checksum_path, metadataErrorCode: "BAIDU_CHECKSUM_METADATA_FAILED", downloadErrorCode: "BAIDU_CHECKSUM_DOWNLOAD_FAILED" }); const verification = verifyPayloadPair(excel, checksum, path.basename(record.remote_path)); return { excel, verification }; }
+  async downloadVerified(record, { maxBytes = Infinity } = {}) { if (/\.enc$/i.test(record.remote_path || "")) throw new BaiduError("BAIDU_LEGACY_ENCRYPTED_BACKUP", "旧版加密远端备份不能作为普通 Excel 下载"); if (!record.remote_path) throw new BaiduError("BAIDU_REMOTE_EXCEL_MISSING", "远端 Excel 路径缺失"); if (!record.remote_checksum_path) throw new BaiduError("BAIDU_CHECKSUM_MISSING", "远端 SHA-256 校验文件路径缺失"); if (!record.remote_file_id || !record.remote_checksum_file_id) throw new BaiduError("BAIDU_REMOTE_FILE_ID_MISSING", "该旧备份缺少百度文件ID，无法执行远端下载校验，请重新生成一份百度备份。"); const excel = await this.client.downloadFile({ fileId: record.remote_file_id, remotePath: record.remote_path, metadataErrorCode: "BAIDU_FILE_METADATA_FAILED", downloadErrorCode: "BAIDU_FILE_DOWNLOAD_FAILED", maxBytes }); const checksum = await this.client.downloadFile({ fileId: record.remote_checksum_file_id, remotePath: record.remote_checksum_path, metadataErrorCode: "BAIDU_CHECKSUM_METADATA_FAILED", downloadErrorCode: "BAIDU_CHECKSUM_DOWNLOAD_FAILED", maxBytes: Math.min(maxBytes, 64 * 1024) }); const verification = verifyPayloadPair(excel, checksum, path.basename(record.remote_path)); return { excel, verification }; }
   async delete(record) { const result = { excel: record.remote_path ? "pending" : "not_present", checksum: record.remote_checksum_path ? "pending" : "not_present" }; if (record.remote_path) { try { await this.client.deleteFile(record.remote_path, record.remote_file_id || ""); result.excel = "deleted"; } catch { result.excel = "delete_failed"; } } if (record.remote_checksum_path) { try { await this.client.deleteFile(record.remote_checksum_path, record.remote_checksum_file_id || ""); result.checksum = "deleted"; } catch { result.checksum = "delete_failed"; } } return result; }
 }
 

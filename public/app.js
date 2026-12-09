@@ -137,6 +137,7 @@ const READONLY_WRITE_MESSAGE = "当前账号为只读，不能修改数据";
 const READONLY_SAFE_MUTATION_PATHS = new Set([
   "/api/course-notice/complete",
   "/api/teacher-course-notice/complete",
+  "/api/data-center/backups/batch-download",
 ]);
 const TEACHER_ALL_VALUE = "__all_teacher_scope__";
 const NAV_ICONS = {
@@ -2036,6 +2037,7 @@ function ensureActiveWeekDefault() {
 
 function readNoticeFilter(storageKey) {
   const fallback = { ...currentWeekRange(), onlyTeaching: true };
+  if (storageKey === COURSE_NOTICE_FILTER_KEY) fallback.hideSmallClassNames = true;
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
     const filter = {
@@ -2043,6 +2045,7 @@ function readNoticeFilter(storageKey) {
       end: isDateValue(saved.end) ? saved.end : fallback.end,
       onlyTeaching: typeof saved.onlyTeaching === "boolean" ? saved.onlyTeaching : fallback.onlyTeaching,
     };
+    if (storageKey === COURSE_NOTICE_FILTER_KEY) filter.hideSmallClassNames = saved.hideSmallClassNames !== false;
     if (filter.start > filter.end) filter.end = filter.start;
     return filter;
   } catch {
@@ -2503,7 +2506,7 @@ function ensureCourseNoticeFilterDates() {
 
 function resetCourseNoticeFilterToThisWeek() {
   const onlyTeaching = courseNoticeFilter.onlyTeaching !== false;
-  courseNoticeFilter = { ...currentWeekRange(), onlyTeaching };
+  courseNoticeFilter = { ...courseNoticeFilter, ...currentWeekRange(), onlyTeaching };
   saveCourseNoticeFilter();
   courseNoticeState = { data: null, busy: false, error: "", loadedQuery: "" };
 }
@@ -6192,7 +6195,7 @@ async function handleLessonFieldChange(input) {          /* [约束2/3/4/5] 事�
       /* [A档] 写入 state */
       patchLessonInState(result);
       if (display) display.innerHTML = lessonInlinePickerDisplay(result, field);
-      if (field === "grade") {
+      if (["teacher_name", "grade", "subject", "student_names"].includes(field)) {
         const typeDisplay = input.closest("tr")?.querySelector('[data-field="course_type"] .lesson-inline-picker');
         if (typeDisplay) typeDisplay.innerHTML = lessonInlinePickerDisplay(result, "course_type");
       }
@@ -10214,7 +10217,7 @@ function backupRecordDeletePolicy(row = {}) {
     return { allowed: false, reason: "备份正在使用中" };
   }
   const validRows = (backupState.records || []).filter((item) => item.backup_format === "full_data_excel" && item.status === "success" && !item.deleted_at);
-  if (row.status === "success" && validRows.length <= 1) return { allowed: false, reason: "不能删除最后一份有效全量备份" };
+  if (row.delete_allowed !== true && row.status === "success" && validRows.length <= 1) return { allowed: false, reason: "不能删除最后一份有效全量备份" };
   return { allowed: true, reason: "" };
 }
 
@@ -10223,8 +10226,12 @@ function selectedBackupRecords() {
   return (backupState.records || []).filter((row) => selected.has(Number(row.id)));
 }
 
+function backupRecordSelectable(row) {
+  return row.downloadable === true || backupRecordDeletePolicy(row).allowed;
+}
+
 function backupBatchDeleteToolbarMarkup() {
-  const eligible = (backupState.records || []).filter((row) => backupRecordDeletePolicy(row).allowed);
+  const eligible = (backupState.records || []).filter(backupRecordSelectable);
   const selectedEligible = eligible.filter((row) => selectedBackupRecordIds.has(Number(row.id)));
   const allSelected = eligible.length > 0 && selectedEligible.length === eligible.length;
   const indeterminate = selectedEligible.length > 0 && !allSelected;
@@ -10232,8 +10239,9 @@ function backupBatchDeleteToolbarMarkup() {
     <div class="backup-batch-toolbar">
       <span class="backup-selected-count">已选择 <b>${selectedBackupRecordIds.size}</b> 条</span>
       <button class="btn backup-selection-clear" type="button" ${selectedBackupRecordIds.size ? "" : "disabled"}>清除选择</button>
-      <button class="btn danger backup-batch-delete-open" type="button" ${selectedBackupRecordIds.size && !backupBatchDeleteDialog?.busy && !isReadonlyUser() ? "" : "disabled"}>批量删除</button>
-      <span class="backup-selection-hint">${indeterminate ? "当前可删除记录为半选状态" : allSelected ? "已全选当前可删除记录" : "只会选择当前可见且可删除的记录"}</span>
+      <button class="btn backup-batch-download" type="button" ${selectedEligible.some(row => row.downloadable) && !backupState.downloadBusy ? "" : "disabled"}>${backupState.downloadBusy ? "正在准备…" : "批量下载"}</button>
+      <button class="btn danger backup-batch-delete-open" type="button" ${selectedEligible.some(row => backupRecordDeletePolicy(row).allowed) && !backupBatchDeleteDialog?.busy ? "" : "disabled"}>批量删除</button>
+      <span class="backup-selection-hint">${indeterminate ? "已选择部分记录" : allSelected ? "已全选当前可选记录" : "选择当前页记录；下载与删除分别校验"}</span>
     </div>
   `;
 }
@@ -10265,7 +10273,7 @@ function backupBatchDeleteDialogMarkup() {
   `).join("");
   return `<div class="modal-backdrop backup-batch-delete-modal"><div class="modal-panel backup-batch-delete-panel" role="dialog" aria-modal="true" aria-labelledby="backup-batch-delete-title">
     <div class="modal-head"><div><div class="modal-title" id="backup-batch-delete-title">${result ? "批量删除结果" : "确认批量删除备份"}</div><div class="modal-subtitle">${result ? escapeHtml(resultSummary) : "普通二次确认，不需要输入密码或确认文字。"}</div></div><button class="btn backup-batch-delete-close" type="button" ${dialog.busy ? "disabled" : ""}>关闭</button></div>
-    ${result ? "" : `<div class="backup-batch-confirm-summary"><div><span>已选择</span><strong>${records.length} 条</strong></div><div><span>成功备份</span><strong>${successful} 条</strong></div><div><span>失败备份</span><strong>${failed} 条</strong></div><div><span>本地备份</span><strong>${local} 条</strong></div><div><span>百度备份</span><strong>${remote} 条</strong></div><p>删除后将清理对应受管文件和记录；部分记录可能因固定、运行中或最后有效备份保护而无法删除。</p></div>`}
+    ${result ? "" : `<div class="backup-batch-confirm-summary"><div><span>已选择</span><strong>${records.length} 条</strong></div><div><span>成功备份</span><strong>${successful} 条</strong></div><div><span>失败备份</span><strong>${failed} 条</strong></div><div><span>本地副本</span><strong>${local} 条</strong></div><div><span>百度副本</span><strong>${remote} 条</strong></div><p>其中 ${records.filter(row => !backupRecordDeletePolicy(row).allowed).length} 条受保护，将跳过。删除后将清理可删除记录的受管文件；服务端会再次检查固定、运行中及最后有效备份保护。</p></div>`}
     ${dialog.error ? `<div class="audit-inline-notice danger"><span>${escapeHtml(dialog.error)}</span></div>` : ""}
     ${result ? `<div class="audit-inline-notice ${result.failed_count || result.protected_count ? "danger" : "neutral"} backup-batch-result-summary"><strong>${escapeHtml(resultSummary)}</strong><button class="btn backup-batch-details-toggle" type="button">${dialog.detailsOpen ? "收起详情" : "查看详情"}</button></div>` : ""}
     ${result && dialog.detailsOpen ? `<div class="table-wrap backup-batch-result-wrap"><table class="audit-table backup-batch-result-table"><thead><tr><th>文件名</th><th>创建时间</th><th>创建账号</th><th>删除结果</th><th>本地Excel</th><th>本地SHA-256</th><th>百度Excel</th><th>百度SHA-256</th><th>安全原因</th></tr></thead><tbody>${detailRows}</tbody></table></div>` : ""}
@@ -10276,27 +10284,93 @@ function backupBatchDeleteDialogMarkup() {
 function dataCenterBackupRows() {
   return (backupState.records || []).map((row, index) => {
     const legacy = row.backup_format !== "full_data_excel";
-    const downloadPath = legacy ? `/api/backups/${encodeURIComponent(row.id)}/download` : `/api/data-center/backups/${encodeURIComponent(row.id)}/download`;
-    const deletePolicy = backupRecordDeletePolicy(row);
+    const time = (formatBeijingTime(row.backup_time) || row.backup_time || "—").split(" ");
     return `<tr data-backup-id="${escapeHtml(row.id)}">${renderRowIndex(index, (backupPagination.page - 1) * backupPagination.page_size)}
-      <td class="select-col backup-select-col"><input class="backup-record-select-row" type="checkbox" data-id="${escapeHtml(row.id)}" ${selectedBackupRecordIds.has(Number(row.id)) ? "checked" : ""} ${deletePolicy.allowed ? "" : `disabled title="${escapeHtml(deletePolicy.reason)}"`} aria-label="选择备份记录：${escapeHtml(row.filename || row.id)}"></td>
-      <td>${escapeHtml(formatBeijingTime(row.backup_time) || row.backup_time || "-")}</td>
-      <td>${escapeHtml(legacy ? "旧版业务归档" : `${row.retention_class || "全量数据"} · ${row.operation_logs_included === false ? "不含操作日志" : "包含操作日志"}`)}</td>
-      <td>${escapeHtml(row.trigger || row.backup_type || "-")}</td>
-      <td class="backup-filename-cell" title="${escapeHtml(row.filename || "")}">${escapeHtml(row.filename || "-")}</td>
-      <td>${backupLocalStatusMarkup(row)}</td>
-      <td><div>${escapeHtml(dataCenterRemoteLabel(row.remote_status))}</div>${legacy ? "" : dataCenterRemoteSummary(row)}</td>
+      <td class="select-col backup-select-col"><input class="backup-record-select-row" type="checkbox" data-id="${escapeHtml(row.id)}" ${selectedBackupRecordIds.has(Number(row.id)) ? "checked" : ""} ${backupRecordSelectable(row) ? "" : `disabled title="${escapeHtml(row.download_reason || backupRecordDeletePolicy(row).reason)}"`} aria-label="选择备份记录：${escapeHtml(row.filename || row.id)}"></td>
+      <td class="backup-time-cell"><span>${escapeHtml(time[0])}</span><span>${escapeHtml(time.slice(1).join(" "))}</span></td>
+      <td title="${legacy ? "旧版业务归档" : row.operation_logs_included === false ? "不含操作日志" : "包含操作日志"}">${backupDestinationLabel(row)}</td>
+      <td>${row.task_type?.endsWith("_automatic") ? "自动" : row.task_type?.endsWith("_manual") ? "手动" : "未知"}</td>
+      <td class="backup-filename-cell"><button class="inline-value-button backup-record-details" type="button" data-id="${Number(row.id)}" title="${escapeHtml(row.filename || "")}">${escapeHtml(row.filename || "未记录文件名")}</button>${row.pinned ? '<span class="muted-tip"> · 固定</span>' : ""}</td>
+      <td>${backupTaskStatusMarkup(row)}</td>
       <td class="backup-failure-cell">${backupFailureMarkup(row)}${row.retention_warning ? `<div class="muted-tip">清理提示：${escapeHtml(row.retention_warning)}</div>` : ""}</td>
       <td class="right">${escapeHtml(formatFileSize(row.file_size))}</td>
       <td class="mono-cell" title="${escapeHtml(row.sha256 || "")}">${escapeHtml(row.sha256 ? `${row.sha256.slice(0, 12)}…` : "-")}</td>
       <td>${escapeHtml(row.created_by_label || "历史记录")}</td>
-      <td><input class="control backup-note-field" data-id="${escapeHtml(row.id)}" value="${escapeHtml(row.note || "")}" maxlength="500" ${legacy ? "disabled" : ""}></td>
-      <td class="data-center-actions">
-        <button class="btn backup-download" type="button" data-path="${escapeHtml(downloadPath)}" data-name="${escapeHtml(row.filename || "backup.xlsx")}" ${row.status === "success" ? "" : "disabled"}>下载</button>
-        ${legacy ? "" : `<button class="btn backup-verify" type="button" data-id="${escapeHtml(row.id)}" ${row.status === "success" ? "" : "disabled"}>验证</button>${isOwnerRoleValue(auth.user?.role) ? `<button class="btn backup-remote-retry" type="button" data-id="${escapeHtml(row.id)}" ${row.status === "success" ? "" : "disabled"}>重试上传</button>${row.remote_status === "success" && !/\.enc$/i.test(row.remote_path || "") ? `<button class="btn backup-remote-download" type="button" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.filename || "backup.xlsx")}">下载远端</button>` : ""}<button class="btn backup-toggle-pinned" type="button" data-id="${escapeHtml(row.id)}" data-pinned="${row.pinned ? "1" : "0"}">${row.pinned ? "取消固定" : "固定"}</button>` : ""}<button class="btn backup-metadata-save" type="button" data-id="${escapeHtml(row.id)}">保存</button>${isOwnerRoleValue(auth.user?.role) ? `<button class="btn danger backup-delete" type="button" data-id="${escapeHtml(row.id)}" ${deletePolicy.allowed ? "" : `disabled title="${escapeHtml(deletePolicy.reason)}"`}>删除</button>` : ""}`}
-      </td>
+      <td class="backup-note-cell"><button class="inline-value-button backup-record-details" type="button" data-id="${Number(row.id)}" title="${escapeHtml(row.note || "查看详情及编辑备注")}">${escapeHtml(row.note || "—")}</button></td>
     </tr>`;
-  }).join("") || `<tr><td colspan="14" class="empty">暂无备份记录</td></tr>`;
+  }).join("") || `<tr><td colspan="12" class="empty">暂无备份记录</td></tr>`;
+}
+
+function backupDestinationLabel(row) {
+  return ({ local: "服务器本地", baidu: "百度网盘" })[row.destination] || "来源未知";
+}
+
+function backupTaskStatusMarkup(row) {
+  const active = row.job_status && !["success", "failed", "partial_failed"].includes(row.job_status);
+  const failedJob = ["failed", "partial_failed"].includes(row.job_status) && row.remote_status !== "success";
+  const remoteRemains = row.destination === "baidu" && (row.remote_status === "success" || row.status === "deleted");
+  const status = active ? backupJobStatusLabel(row.job_status)
+    : failedJob ? backupJobStatusLabel(row.job_status)
+    : remoteRemains ? dataCenterRemoteLabel(row.remote_status)
+    : row.status !== "success" ? backupStatusLabel(row.status)
+    : row.destination === "baidu" ? dataCenterRemoteLabel(row.remote_status) : backupStatusLabel(row.status);
+  const detail = [backupJobStatusLabel(row.job_status), `本地：${backupStatusLabel(row.local_status || row.status)}`,
+    `百度：${dataCenterRemoteLabel(row.remote_status)}`, `完整性：${dataCenterRemoteIntegrityLabel(row.remote_integrity_status)}`].filter(Boolean).join("；");
+  return `<span class="backup-task-status" title="${escapeHtml(detail)}">${escapeHtml(status || "未知")}</span>`;
+}
+
+function backupRecordDetailsMarkup() {
+  const row = (backupState.records || []).find(row => Number(row.id) === backupState.detailsId);
+  if (!row || backupState.deleteDialog) return "";
+  const legacy = row.backup_format !== "full_data_excel";
+  const writable = !isReadonlyUser();
+  const remoteReader = isOwnerRoleValue(auth.user?.role);
+  const owner = remoteReader && writable;
+  const policy = backupRecordDeletePolicy(row);
+  return `<div class="modal-backdrop backup-record-modal"><div class="modal-panel backup-record-panel" role="dialog" aria-modal="true" aria-labelledby="backup-record-title">
+    <div class="modal-head"><div class="modal-title" id="backup-record-title">备份详情</div><button class="btn backup-record-close" type="button">关闭</button></div>
+    <p class="backup-record-filename">${escapeHtml(row.filename || "未记录文件名")}</p>
+    <p>${backupDestinationLabel(row)} · ${escapeHtml(formatBeijingTime(row.backup_time))} · ${legacy ? "旧版业务归档" : row.operation_logs_included === false ? "不含操作日志" : "包含操作日志"}</p>
+    ${backupLocalStatusMarkup(row)}${legacy ? "" : dataCenterRemoteSummary(row)}
+    <p class="mono-cell backup-record-hash">SHA-256：${escapeHtml(row.sha256 || "未记录")}</p>
+    ${backupFailureMarkup(row)}
+    <label class="filter-field"><span>备注</span><textarea class="control backup-note-field" data-id="${Number(row.id)}" maxlength="500" rows="2" ${legacy || !writable ? "readonly" : ""}>${escapeHtml(row.note || "")}</textarea></label>
+    <div class="modal-actions data-center-actions">
+      <button class="btn backup-record-download" type="button" data-id="${Number(row.id)}" ${row.downloadable && !backupState.downloadBusy ? "" : "disabled"} title="${escapeHtml(row.download_reason || "")}">下载</button>
+      ${remoteReader && row.remote_status === "success" && !/\.enc$/i.test(row.remote_path || "") ? `<button class="btn backup-remote-download" type="button" data-id="${Number(row.id)}" data-name="${escapeHtml(row.filename || "backup.xlsx")}">下载远端副本</button>` : ""}
+      ${legacy ? "" : `<button class="btn backup-verify" type="button" data-id="${Number(row.id)}" ${row.status === "success" && writable ? "" : "disabled"}>验证</button>
+      ${owner ? `<button class="btn backup-remote-retry" type="button" data-id="${Number(row.id)}" ${row.status === "success" ? "" : "disabled"}>重试上传</button><button class="btn backup-toggle-pinned" type="button" data-id="${Number(row.id)}" data-pinned="${row.pinned ? "1" : "0"}">${row.pinned ? "取消固定" : "固定"}</button><button class="btn danger backup-delete" type="button" data-id="${Number(row.id)}" ${policy.allowed ? "" : "disabled"} title="${escapeHtml(policy.reason)}">删除</button>` : ""}
+      ${writable ? `<button class="btn primary backup-metadata-save" type="button" data-id="${Number(row.id)}">保存备注</button>` : ""}`}
+    </div></div></div>`;
+}
+
+function backupDownloadResultMarkup() {
+  const result = backupState.downloadResult;
+  if (!result) return "";
+  return `<div class="audit-inline-notice ${result.summary.failed ? "danger" : "neutral"} backup-download-result"><span>已准备 ${Number(result.summary.ready)} 条，失败 ${Number(result.summary.failed)} 条。</span>
+    ${result.download_url ? result.downloadStarted ? "<span>已交给浏览器下载</span>" : `<a class="btn" href="${escapeHtml(result.download_url)}" download="${escapeHtml(result.filename)}">下载文件</a>` : ""}
+    ${(result.results || []).filter(item => item.status === "failed").map(item => `<span>#${Number(item.backup_id)} ${escapeHtml(item.filename || "")}：${escapeHtml(item.reason || item.code || "准备失败")}</span>`).join("")}
+    <button class="btn backup-download-result-close" type="button">关闭结果</button></div>`;
+}
+
+async function prepareBackupDownload(ids) {
+  if (!ids.length || backupState.downloadBusy) return;
+  backupState.downloadBusy = true;
+  backupState.downloadResult = null;
+  render();
+  try {
+    backupState.downloadResult = await request("/api/data-center/backups/batch-download", { method: "POST", body: { backup_ids: ids } });
+    // Let the browser stream the prepared file to disk instead of retaining a Blob in memory.
+    const result = backupState.downloadResult;
+    if (result.download_url) {
+      const link = document.createElement("a");
+      link.href = result.download_url; link.download = result.filename;
+      document.body.appendChild(link);
+      try { link.click(); result.downloadStarted = true; }
+      finally { link.remove(); }
+    }
+  } catch (error) { showToast(error.message || "下载准备失败", "error"); }
+  finally { backupState.downloadBusy = false; render(); }
 }
 
 function importPreviewMarkup() {
@@ -10504,8 +10578,8 @@ function managedExcelBrowserMarkup() {
     : browser.loading && !(browser.items || []).length
       ? `<div class="managed-file-browser-state">正在读取文件列表…</div>`
       : `<div class="table-wrap managed-file-browser-table-wrap"><table class="uniform-table managed-file-browser-table">
-          <thead><tr><th>文件名</th><th>相对路径</th><th>大小</th><th>修改时间</th>${local ? "" : "<th>fs_id</th>"}<th>校验文件</th><th>备份记录</th><th>创建账号</th><th>文件状态</th>${local ? "<th>操作</th>" : ""}</tr></thead>
-          <tbody>${items.map((item) => `<tr>
+          <thead><tr>${rowIndexHeader()}<th>文件名</th><th>相对路径</th><th>大小</th><th>修改时间</th>${local ? "" : "<th>fs_id</th>"}<th>校验文件</th><th>备份记录</th><th>创建账号</th><th>文件状态</th>${local ? "<th>操作</th>" : ""}</tr></thead>
+          <tbody>${items.map((item, index) => `<tr>${renderRowIndex(index)}
             <td class="managed-file-name">${escapeHtml(item.filename)}</td>
             <td class="managed-file-relative-path">${escapeHtml(item.relative_path)}</td>
             <td class="right">${escapeHtml(formatFileSize(item.size))}</td>
@@ -10516,7 +10590,7 @@ function managedExcelBrowserMarkup() {
             <td>${escapeHtml(item.backup_record?.created_by_label || "—")}</td>
             <td>${local ? (item.local_file_status === "recorded" ? "已关联" : "孤立文件") : (item.remote_file_status === "recorded" ? "已关联" : "远端孤立文件")}</td>
             ${local ? `<td><a class="btn managed-file-download" href="/api/data-center/files/local-excel/download?path=${encodeURIComponent(item.relative_path)}" download>下载</a></td>` : ""}
-          </tr>`).join("") || `<tr><td class="empty" colspan="${local ? 9 : 9}">没有符合条件的 Excel 文件</td></tr>`}</tbody>
+          </tr>`).join("") || `<tr><td class="empty" colspan="10">没有符合条件的 Excel 文件</td></tr>`}</tbody>
         </table></div>`;
   return `<div class="modal-backdrop managed-file-browser-modal">
     <div class="modal-panel managed-file-browser-panel" role="dialog" aria-modal="true" aria-labelledby="managed-file-browser-title">
@@ -10577,9 +10651,9 @@ async function loadManagedExcelBrowser(source, { append = false } = {}) {
 function renderAudit() {
   const preflightBlocked = Boolean(backupState.preflight && !backupState.preflight.ok);
   const draft = backupState.draft || backupState.settings || DATA_CENTER_DEFAULT_SETTINGS;
-  const deletableBackupRows = (backupState.records || []).filter((row) => backupRecordDeletePolicy(row).allowed);
-  const selectedDeletableCount = deletableBackupRows.filter((row) => selectedBackupRecordIds.has(Number(row.id))).length;
-  const allDeletableSelected = deletableBackupRows.length > 0 && selectedDeletableCount === deletableBackupRows.length;
+  const selectableBackupRows = (backupState.records || []).filter(backupRecordSelectable);
+  const selectedCount = selectableBackupRows.filter((row) => selectedBackupRecordIds.has(Number(row.id))).length;
+  const allSelected = selectableBackupRows.length > 0 && selectedCount === selectableBackupRows.length;
   renderTopbar("数据中心", "全量 Excel 导入、导出与备份", "");
   contentEl.innerHTML = `
     ${backupState.loadError ? `<div class="audit-inline-notice danger data-center-load-error"><span>数据中心加载失败：${escapeHtml(backupState.loadError)}</span><button class="btn data-center-reload" type="button">重新加载</button></div>` : ""}
@@ -10587,7 +10661,7 @@ function renderAudit() {
     ${DataWorkflows.markup()}
     ${dataPreflightMarkup()}
     <section class="band audit-panel data-center-section" data-region="import-export">
-      <div class="section-head"><div><div class="section-title">数据导入导出</div><div class="section-subtitle">完整备份含 22 张可见业务表和 4 张 veryHidden 恢复表；空白模板不含内部恢复数据。覆盖导入会先创建服务器备份。</div></div></div>
+      <div class="section-head"><div><div class="section-title">数据导入导出</div><div class="section-subtitle">完整备份含 26 张可见业务表和 4 张内部恢复表；空白模板不含内部恢复数据。覆盖导入会先创建服务器备份。</div></div></div>
       <div class="audit-toolbar">
         <button class="btn primary data-full-export" type="button" ${backupState.busy ? "disabled" : ""}>导出全部数据</button>
         <button class="btn data-template-download" type="button" ${backupState.busy ? "disabled" : ""}>下载空白模板</button>
@@ -10631,8 +10705,9 @@ function renderAudit() {
     <section class="band audit-panel data-center-section" data-region="backup-records">
       <div class="section-head"><div><div class="section-title">备份记录</div><div class="section-subtitle">旧业务归档仅兼容查看和下载，不参与新备份清理。</div></div><div class="audit-toolbar"><button class="btn managed-local-excel-open" type="button">查看本地Excel文件</button><button class="btn managed-baidu-excel-open" type="button">查看百度Excel文件</button>${isOwnerRoleValue(auth.user?.role) && !isReadonlyUser() ? '<button class="btn backup-cleanup-open" type="button">删除多余文件</button>' : ""}<button class="btn backup-refresh" type="button">刷新</button></div></div>
       ${backupBatchDeleteToolbarMarkup()}
+      ${backupDownloadResultMarkup()}
       <div class="table-wrap smooth-table-wrap"><table class="audit-table uniform-table nowrap-table data-center-backup-table">
-        <thead><tr>${rowIndexHeader()}<th class="select-col backup-select-col"><input class="backup-record-select-all" type="checkbox" ${allDeletableSelected ? "checked" : ""} ${deletableBackupRows.length ? "" : "disabled"} aria-label="全选当前可删除备份记录"></th><th>时间</th><th>类型</th><th>触发</th><th>文件</th><th>本地状态</th><th>百度状态</th><th>失败原因</th><th>大小</th><th>SHA-256</th><th>创建账号</th><th>备注</th><th>操作</th></tr></thead>
+        <thead><tr>${rowIndexHeader()}<th class="select-col backup-select-col"><input class="backup-record-select-all" type="checkbox" ${allSelected ? "checked" : ""} ${selectableBackupRows.length ? "" : "disabled"} aria-label="全选当前可选备份记录"></th><th>时间</th><th>类型</th><th>触发</th><th>文件</th><th>备份状态</th><th>失败原因</th><th>大小</th><th>SHA-256</th><th>创建账号</th><th>备注</th></tr></thead>
         <tbody>${dataCenterBackupRows()}</tbody>
       </table></div>
       <div class="pagination-bar"><div class="pagination-info">共 ${backupPagination.total} 条 <select class="control backup-page-size">${[10,20,50].map(size=>`<option value="${size}" ${size===backupPagination.page_size?'selected':''}>${size} 条/页</option>`).join('')}</select></div><div class="pagination-controls"><button class="btn backup-page" data-page="${backupPagination.page-1}" ${backupPagination.page<=1?'disabled':''}>上一页</button><span>${backupPagination.page} / ${backupPagination.total_pages}</span><button class="btn backup-page" data-page="${backupPagination.page+1}" ${backupPagination.page>=backupPagination.total_pages?'disabled':''}>下一页</button></div></div>
@@ -10643,6 +10718,7 @@ function renderAudit() {
     ${backupCleanupMarkup()}
     ${backupDeleteDialogMarkup()}
     ${backupBatchDeleteDialogMarkup()}
+    ${backupRecordDetailsMarkup()}
     ${managedExcelBrowserMarkup()}`;
 }
 
@@ -11005,7 +11081,7 @@ function baseDataCard(def) {
       <div class="section-head base-data-card-head">
         <div>
           <div class="section-title">${escapeHtml(def.title)}</div>
-          <div class="section-subtitle">${def.key.startsWith("course_types_") ? "默认类型和自定义类型仅供对应年段使用；不会影响费用和教师薪资。" : "当前候选只统计数据库中仍存在的课程；自定义值不会把无课程引用的旧项补回候选。"}</div>
+          <div class="section-subtitle">${def.key.startsWith("course_types_") ? "默认和自定义类型仅供对应年段使用；停用候选不改历史课程，新课按有效历史类型或人数推断。" : "当前候选只统计数据库中仍存在的课程；自定义值不会把无课程引用的旧项补回候选。"}</div>
         </div>
       </div>
       <div class="base-data-add-row">
@@ -12920,7 +12996,7 @@ function courseNoticeColumns(mode = "parent") {
 
 function buildCourseNoticeScreenshotModel(item, mode = "parent", title = mode === "teacher" ? "本周课程安排" : "课程通知") {
   const columns = courseNoticeColumns(mode), rows = item.lessons || [];
-  return { title, columns, rows, lessonCount: Number(item.lesson_count ?? rows.length), cells: rows.map(row => columns.map(([key]) => courseNoticeCellValue(row, key))) };
+  return { title, columns, rows, lessonCount: Number(item.lesson_count ?? rows.length), cells: rows.map(row => columns.map(([key]) => courseNoticeCellValue(row, key, mode))) };
 }
 
 function renderCourseNoticePreview(item, mode = "parent", title = "课程通知") {
@@ -12942,7 +13018,7 @@ function renderCourseNoticePreview(item, mode = "parent", title = "课程通知"
           <tbody>
             ${rows.map((lesson) => `
               <tr>
-                ${columns.map(([key]) => `<td>${courseNoticeCellMarkup(lesson, key)}</td>`).join("")}
+                ${columns.map(([key]) => `<td>${courseNoticeCellMarkup(lesson, key, mode)}</td>`).join("")}
               </tr>
             `).join("")}
           </tbody>
@@ -12952,15 +13028,21 @@ function renderCourseNoticePreview(item, mode = "parent", title = "课程通知"
   `;
 }
 
-function courseNoticeCellValue(row = {}, key = "") {
+function courseNoticeHidesStudentNames(row = {}, mode = "parent") {
+  return mode === "parent" && courseNoticeFilter.hideSmallClassNames !== false && row.course_type === "小班课";
+}
+
+function courseNoticeCellValue(row = {}, key = "", mode = "parent") {
   if (key === "weekday") return row.weekday || weekdayCn(row.date);
+  if (key === "student_names" && courseNoticeHidesStudentNames(row, mode)) return "小班课学生";
   if (key === "student_names") return row.display_student_names || StudentDisplay.text(row.student_names || "");
   if (key === "status") return rowStatus(row);
   return row[key] || "";
 }
 
-function courseNoticeCellBadges(row = {}, key = "") {
-  const value = String(courseNoticeCellValue(row, key) || "").trim();
+function courseNoticeCellBadges(row = {}, key = "", mode = "parent") {
+  if (key === "student_names" && courseNoticeHidesStudentNames(row, mode)) return [];
+  const value = String(courseNoticeCellValue(row, key, mode) || "").trim();
   if (!value) return [];
   if (key === "status") return [{ type: "status", label: value }];
   if (key === "grade") return [{ type: "grade", label: value }];
@@ -12969,9 +13051,9 @@ function courseNoticeCellBadges(row = {}, key = "") {
   return [];
 }
 
-function courseNoticeCellMarkup(row = {}, key = "") {
-  const badges = courseNoticeCellBadges(row, key);
-  if (!badges.length) return escapeHtml(courseNoticeCellValue(row, key));
+function courseNoticeCellMarkup(row = {}, key = "", mode = "parent") {
+  const badges = courseNoticeCellBadges(row, key, mode);
+  if (!badges.length) return escapeHtml(courseNoticeCellValue(row, key, mode));
   return `<span class="entity-badge-list">${badges.map((badge) => renderEntityBadge(badge.type, badge.label, { fallbackGrade: row.grade })).join("")}</span>`;
 }
 
@@ -13321,6 +13403,10 @@ function renderCourseNotice() {
             <input class="course-notice-only" type="checkbox" ${courseNoticeFilter.onlyTeaching ? "checked" : ""}>
             <span>只选择“已上”</span>
           </label>
+          <label class="history-toggle">
+            <input class="course-notice-hide-small-class-names" type="checkbox" ${courseNoticeFilter.hideSmallClassNames !== false ? "checked" : ""}>
+            <span>小班课不显示姓名</span>
+          </label>
           <div class="segmented notice-layout-toggle" role="group" aria-label="家长群截图模式">
             <button class="segmented-btn course-notice-layout-toggle ${courseNoticeLayoutMode === "preview" ? "active" : ""}" type="button" data-layout="preview">详细模式</button>
             <button class="segmented-btn course-notice-layout-toggle ${courseNoticeLayoutMode === "simple" ? "active" : ""}" type="button" data-layout="simple">简洁模式</button>
@@ -13646,8 +13732,8 @@ function courseNoticeCanvas(item, mode = "parent", title = mode === "teacher" ? 
     const maxText = Math.max(
       ctx.measureText(label).width,
       ...rows.map((row) => {
-        const badges = courseNoticeCellBadges(row, key);
-        return badges.length ? courseNoticeCanvasBadgeWidth(ctx, badges) : ctx.measureText(String(courseNoticeCellValue(row, key))).width;
+        const badges = courseNoticeCellBadges(row, key, mode);
+        return badges.length ? courseNoticeCanvasBadgeWidth(ctx, badges) : ctx.measureText(String(courseNoticeCellValue(row, key, mode))).width;
       }),
     );
     return Math.ceil(Math.max(82, maxText + paddingX * 2));
@@ -13725,12 +13811,12 @@ function courseNoticeCanvas(item, mode = "parent", title = mode === "teacher" ? 
       ctx.fillRect(x, y, colWidths[index], rowHeight);
       ctx.strokeStyle = colors.line;
       ctx.strokeRect(x, y, colWidths[index], rowHeight);
-      const badges = courseNoticeCellBadges(row, key);
+      const badges = courseNoticeCellBadges(row, key, mode);
       if (badges.length) {
         drawCourseNoticeCanvasBadges(ctx, badges, row, x, y, colWidths[index], rowHeight);
       } else {
         ctx.fillStyle = colors.title;
-        const value = String(courseNoticeCellValue(row, key));
+        const value = String(courseNoticeCellValue(row, key, mode));
         ctx.fillText(value, x + colWidths[index] / 2, y + rowHeight / 2);
       }
       x += colWidths[index];
@@ -17119,7 +17205,7 @@ function wireEvents() {
 
   const backupSelectAll = document.querySelector(".backup-record-select-all");
   if (backupSelectAll) {
-    const eligibleRows = (backupState.records || []).filter((row) => backupRecordDeletePolicy(row).allowed);
+    const eligibleRows = (backupState.records || []).filter(backupRecordSelectable);
     const selectedCount = eligibleRows.filter((row) => selectedBackupRecordIds.has(Number(row.id))).length;
     backupSelectAll.indeterminate = selectedCount > 0 && selectedCount < eligibleRows.length;
     backupSelectAll.addEventListener("change", () => {
@@ -17138,6 +17224,24 @@ function wireEvents() {
   document.querySelectorAll(".backup-selection-clear").forEach((button) => button.addEventListener("click", () => {
     selectedBackupRecordIds.clear();
     render();
+  }));
+  document.querySelectorAll(".backup-batch-download").forEach(button => button.addEventListener("click", () => {
+    prepareBackupDownload(selectedBackupRecords().map(row => Number(row.id)));
+  }));
+  document.querySelectorAll(".backup-record-download").forEach(button => button.addEventListener("click", () => {
+    prepareBackupDownload([Number(button.dataset.id)]);
+  }));
+  document.querySelectorAll(".backup-download-result-close").forEach(button => button.addEventListener("click", () => {
+    backupState.downloadResult = null; render();
+  }));
+  document.querySelectorAll(".backup-record-details").forEach(button => button.addEventListener("click", () => {
+    backupState.detailsId = Number(button.dataset.id); render();
+    requestAnimationFrame(() => document.querySelector(".backup-record-close")?.focus());
+  }));
+  document.querySelectorAll(".backup-record-close, .backup-record-modal").forEach(element => element.addEventListener("click", event => {
+    if (event.target !== element) return;
+    const id = backupState.detailsId; backupState.detailsId = null; render();
+    requestAnimationFrame(() => document.querySelector(`.backup-record-details[data-id="${id}"]`)?.focus());
   }));
   document.querySelectorAll(".backup-batch-delete-open").forEach((button) => button.addEventListener("click", () => {
     const records = selectedBackupRecords();
@@ -17241,6 +17345,12 @@ function wireEvents() {
         event.preventDefault();
         backupBatchDeleteDialog = null;
         render();
+        return;
+      }
+      if (backupState.detailsId && !backupState.deleteDialog) {
+        event.preventDefault();
+        const id = backupState.detailsId; backupState.detailsId = null; render();
+        requestAnimationFrame(() => document.querySelector(`.backup-record-details[data-id="${id}"]`)?.focus());
         return;
       }
       if (!backupState.deleteDialog || backupState.deleteDialog.busy) return;
@@ -18836,6 +18946,14 @@ function wireEvents() {
       courseNoticeFilter = { ...courseNoticeFilter, onlyTeaching: input.checked };
       saveCourseNoticeFilter();
       loadCourseNoticeData(true);
+    });
+  });
+
+  document.querySelectorAll(".course-notice-hide-small-class-names").forEach((input) => {
+    input.addEventListener("change", () => {
+      courseNoticeFilter = { ...courseNoticeFilter, hideSmallClassNames: input.checked };
+      saveCourseNoticeFilter();
+      render();
     });
   });
 

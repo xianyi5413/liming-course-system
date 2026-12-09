@@ -1,5 +1,6 @@
 'use strict';
-// Synthetic-only benchmark. Instrument copies in memory, never production data.
+// Synthetic fixtures or an explicit isolated SQLite snapshot; instrument source
+// copies in memory and never overwrite the running application's database.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -11,7 +12,7 @@ const root = path.resolve(__dirname, '../..');
 const BASELINE = '9d2d86c51f1a38cf0e6a98816713ac7083463dbe';
 function instrument(relative, names, metrics, baseline = false) {
   const filename = path.join(root, relative);
-  let source = baseline ? spawnSync('git',['show',`${BASELINE}:${relative}`],{cwd:root,encoding:'utf8',maxBuffer:4e6}).stdout : fs.readFileSync(filename, 'utf8');
+  let source = baseline ? spawnSync('git',['show',`${typeof baseline === 'string' ? baseline : BASELINE}:${relative}`],{cwd:root,encoding:'utf8',maxBuffer:4e6}).stdout : fs.readFileSync(filename, 'utf8');
   if (!source) throw new Error('Missing benchmark reference source');
   for (const name of names) {
     source = source.replace(`function ${name}(`, `function __raw_${name}(`);
@@ -85,5 +86,46 @@ function run(count, baseline = false) {
     return {count,baseline,total_ms,phases_ms:generationMetrics,write_ms:writeMs,sql_prepares:sqlCount,bytes:result.buffer.length,peak_rss_kib,sheets:result.sheets.length,verified:verified.version,entries};
   } finally {fs.rmSync(temporary,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
 }
-if(require.main===module) process.stdout.write(JSON.stringify(run(Number(process.argv[2]||1000),process.argv.includes('--baseline')))+'\n');
-module.exports={seed,run,instrument,BASELINE};
+// Explicit snapshot mode only reads an isolated copy. Reports contain timings,
+// counts and hashes, never cell contents or account recovery credentials.
+function runSnapshot(dbPath, outputDir, { reference = false, includeOperationLogs = true, restore = false, level = 6 } = {}) {
+  const source=path.resolve(dbPath), folder=path.resolve(outputDir), liveRoot=path.join(root,'data');
+  const isInside=(parent,child)=>{const relative=path.relative(parent,child);return relative!==''&&!relative.startsWith('..')&&!path.isAbsolute(relative);};
+  if(isInside(liveRoot,source)||isInside(liveRoot,folder)||source===folder)throw Error('Use an isolated database copy and output directory');
+  fs.mkdirSync(folder,{recursive:true});
+  const metrics={},zlib=require('node:zlib'),originalDeflate=zlib.deflateRawSync;
+  zlib.deflateRawSync=function(data,options){const start=performance.now();try{return originalDeflate.call(this,data,{...options,level});}finally{metrics.deflate=(metrics.deflate||0)+performance.now()-start;}};
+  instrument('src/backup/data_preflight.js',['assertDataPreflight'],metrics);
+  const codec=instrument('src/excel/xlsx_codec.js',['createWorkbook','worksheetXml','zipStore','validateWorkbookStructure','parseWorkbook','crc32'],metrics,reference);
+  const full=instrument('src/excel/full_backup.js',['sourceDataFromDb','visibleRecords','buildVisibleSheet','addMapping','sha256'],metrics,reference);
+  let sqlCount=0,writeMs=0;const originalPrepare=DatabaseSync.prototype.prepare,originalWrite=fs.writeFileSync;
+  DatabaseSync.prototype.prepare=function(...args){sqlCount++;return originalPrepare.apply(this,args);};
+  fs.writeFileSync=function(...args){const start=performance.now();try{return originalWrite.apply(this,args);}finally{writeMs+=performance.now()-start;}};
+  const options={dbPath:source,outputPath:path.join(folder,'snapshot.xlsx'),createdAt:new Date('2026-12-09T00:00:00Z'),appVersion:'snapshot-benchmark',appGitCommit:'fixed-snapshot',includeOperationLogs};
+  const began=performance.now();let result;
+  try{result=full.exportFullData(options);}finally{DatabaseSync.prototype.prepare=originalPrepare;fs.writeFileSync=originalWrite;zlib.deflateRawSync=originalDeflate;}
+  const totalMs=performance.now()-began;
+  const report={reference:reference||'working-tree',include_operation_logs:includeOperationLogs,level,database_bytes:fs.statSync(source).size,database_sha256:crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex'),bytes:result.buffer.length,total_ms:totalMs,phases_ms:{...metrics},write_ms:writeMs,sql_prepares:sqlCount,peak_rss_kib:process.resourceUsage().maxRSS,counts:result.counts};
+  // Central directory sizes, without materializing another inflated workbook.
+  const buffer=result.buffer,end=buffer.length-22,total=buffer.readUInt16LE(end+10);let cursor=buffer.readUInt32LE(end+16);report.members=[];
+  for(let i=0;i<total;i++){const n=buffer.readUInt16LE(cursor+28),extra=buffer.readUInt16LE(cursor+30),comment=buffer.readUInt16LE(cursor+32),name=buffer.subarray(cursor+46,cursor+46+n).toString('utf8');const match=name.match(/worksheets\/sheet(\d+)\.xml/);report.members.push({name,sheet:match?result.sheets[Number(match[1])-1]:null,compressed:buffer.readUInt32LE(cursor+20),expanded:buffer.readUInt32LE(cursor+24)});cursor+=46+n+extra+comment;}
+  if(restore){
+    const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
+    const canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?'{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}':JSON.stringify(value);
+    const evidence=data=>Object.fromEntries(Object.entries(data).map(([table,rows])=>[table,{count:rows.length,hash:hash(rows.map(row=>canonical(row)).sort().join('\n'))}]));
+    const verified=full.verifyFullData(result.buffer),expected=evidence(verified.data);
+    const target=path.join(folder,'restored.sqlite');fs.copyFileSync(source,target);
+    const start=performance.now();full.restoreFullData({dbPath:target,inputPath:options.outputPath});report.restore_ms=performance.now()-start;
+    const next=full.exportFullData({...options,dbPath:target,outputPath:path.join(folder,'restored.xlsx')});const actual=full.verifyFullData(next.buffer);
+    require('node:assert/strict').deepEqual(evidence(actual.data),expected,'all managed rows and fields survive restore');
+    for(const sheet of verified.workbook.sheets.filter(s=>!s.name.startsWith('__')&&!['导出说明','操作日志'].includes(s.name))){const after=actual.workbook.sheetMap.get(sheet.name);require('node:assert/strict').equal(hash(canonical(after.rows)),hash(canonical(sheet.rows)),'visible financial/business values: '+sheet.name);}
+    const db=new DatabaseSync(target,{readOnly:true});report.restored={tables:Object.keys(expected).length,all_fields_equal:true,visible_business_equal:true,integrity:db.prepare('PRAGMA integrity_check').get().integrity_check,foreign_keys:db.prepare('PRAGMA foreign_key_check').all().length,format:actual.version,logs:actual.operation_logs_included};db.close();
+    report.data_hashes=expected;
+  }
+  fs.writeFileSync(path.join(folder,'metrics.json'),JSON.stringify(report,null,2));return report;
+}
+if(require.main===module){
+  if(process.argv.includes('--snapshot')){const value=key=>process.argv[process.argv.indexOf(key)+1];const report=runSnapshot(value('--snapshot'),value('--output'),{reference:process.argv.includes('--reference')?value('--reference'):false,includeOperationLogs:!process.argv.includes('--without-logs'),restore:process.argv.includes('--restore'),level:process.argv.includes('--level')?Number(value('--level')):6});process.stdout.write(JSON.stringify({bytes:report.bytes,total_ms:report.total_ms,peak_rss_kib:report.peak_rss_kib,restore_ms:report.restore_ms,phases_ms:report.phases_ms,restored:report.restored})+'\n');}
+  else process.stdout.write(JSON.stringify(run(Number(process.argv[2]||1000),process.argv.includes('--baseline')))+'\n');
+}
+module.exports={seed,run,instrument,runSnapshot,BASELINE};
