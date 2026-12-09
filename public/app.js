@@ -6195,7 +6195,7 @@ async function handleLessonFieldChange(input) {          /* [约束2/3/4/5] 事�
       /* [A档] 写入 state */
       patchLessonInState(result);
       if (display) display.innerHTML = lessonInlinePickerDisplay(result, field);
-      if (field === "grade") {
+      if (["teacher_name", "grade", "subject", "student_names"].includes(field)) {
         const typeDisplay = input.closest("tr")?.querySelector('[data-field="course_type"] .lesson-inline-picker');
         if (typeDisplay) typeDisplay.innerHTML = lessonInlinePickerDisplay(result, "course_type");
       }
@@ -11081,7 +11081,7 @@ function baseDataCard(def) {
       <div class="section-head base-data-card-head">
         <div>
           <div class="section-title">${escapeHtml(def.title)}</div>
-          <div class="section-subtitle">${def.key.startsWith("course_types_") ? "默认类型和自定义类型仅供对应年段使用；不会影响费用和教师薪资。" : "当前候选只统计数据库中仍存在的课程；自定义值不会把无课程引用的旧项补回候选。"}</div>
+          <div class="section-subtitle">${def.key.startsWith("course_types_") ? "默认和自定义类型仅供对应年段使用；停用候选不改历史课程，新课按有效历史类型或人数推断。" : "当前候选只统计数据库中仍存在的课程；自定义值不会把无课程引用的旧项补回候选。"}</div>
         </div>
       </div>
       <div class="base-data-add-row">

@@ -8,7 +8,7 @@ const { createSalaryStore } = require("./domain/salary_store");
 const { formatAuditChange, LESSON_FIELDS } = require("./domain/audit_change");
 const { CleanupPreviewJobs } = require("./backup/cleanup_jobs");
 const { rechargeMonth, normalizeHistoricalRecharge, migrateRechargeDates } = require("./domain/recharge_date");
-const { COURSE_TYPE_GRADES, defaultCourseType, courseTypeOptions, migrateCourseTypes } = require("./domain/course_type");
+const { COURSE_TYPE_GRADES, defaultCourseType, courseTypeOptions, migrateCourseTypes, classGroupIdentity, classGroupLookupKey, buildCourseTypeHistory } = require("./domain/course_type");
 const http = require("node:http");
 const Tuoguan = require('./domain/tuoguan');
 const TuoguanImport = require('./domain/tuoguan_import');
@@ -58,7 +58,7 @@ const publicDir = path.join(rootDir, "public");
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(rootDir, "data"));
 const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "liming-local.sqlite"));
 const port = Number(process.env.PORT || 5177);
-const APP_VERSION = process.env.APP_VERSION || "20261209-notice-backup-optimization";
+const APP_VERSION = process.env.APP_VERSION || "20261209-course-type-history";
 function gitInfo(...args) {
   try { return execFileSync('git', args, { cwd: rootDir, encoding:'utf8', windowsHide:true, timeout:2000, stdio:['ignore','pipe','ignore'] }).trim(); }
   catch { return ''; }
@@ -6976,25 +6976,6 @@ function uniqueNames(values) {
   return [...new Set((values || []).map((value) => text(value).replace(/\s+/g, "")).filter(Boolean))];
 }
 
-function classGroupIdentity(row = {}) {
-  const teacher = text(row.teacher || row.teacher_name);
-  const grade = text(row.grade);
-  const subject = text(row.subject);
-  const studentsKey = normalizedStudents(row.students_key || row.student_names || row.students_display);
-  return {
-    teacher,
-    grade,
-    subject,
-    students_key: studentsKey,
-    students_display: studentsKey,
-  };
-}
-
-function classGroupLookupKey(row = {}) {
-  const identity = classGroupIdentity(row);
-  return [identity.teacher, identity.grade, identity.subject, identity.students_key].join("\u0001");
-}
-
 function syncClassGroupsFromSources() {
   const upsert = db.prepare(`
     INSERT INTO class_groups(teacher, grade, subject, students_key, students_display, course_type)
@@ -11477,6 +11458,10 @@ function timeSlotValidationError(value) {
 // 但只要填写了时间，就不能把无法识别的原始值静默写入数据库。
 function normalizeLessonPersistenceInput(data = {}, { allowLegacyUnpaid = false, current = null } = {}) {
   const next = { ...data };
+  // Class metadata aliases are not persisted lesson identity fields.
+  delete next.teacher;
+  delete next.students_key;
+  delete next.students_display;
   if (!allowLegacyUnpaid && ["status", "lesson_status"].some(key => CourseStatus.isLegacyUnpaid(data[key]) && data[key] !== current?.[key])) {
     return { error: "未缴费属于历史财务标记，请选择课程状态" };
   }
@@ -11884,16 +11869,36 @@ function patchTable(table, idField, idValue, allowedFields, data) {
   db.prepare(`UPDATE ${table} SET ${assignments} WHERE ${idField} = ?`).run(...params, idValue);
 }
 
-function resolveCourseType(data, current = null) {
-  const choices = courseTypeOptions(data.grade, Object.fromEntries(all("SELECT key,value FROM settings").map(row => [row.key, row.value])));
-  if (current && ["manual", "legacy"].includes(current.course_type_source)) {
-    if (text(current.grade) !== text(data.grade) && !choices.includes(text(current.course_type))) throw new Error("人工课程类型不适用于新年级，请先在班级管理调整类型");
-    return text(current.course_type);
+function courseTypeSettings() {
+  return Object.fromEntries(all("SELECT key,value FROM settings WHERE key IN ('custom_course_types_junior','custom_course_types_senior')").map(row => [row.key, row.value]));
+}
+
+function courseTypeInferenceContext() {
+  const settings = courseTypeSettings();
+  const rows = all("SELECT id,teacher_name,grade,subject,student_names,date,time_slot,course_type FROM lessons WHERE TRIM(COALESCE(course_type,''))<>''");
+  return { settings, history: buildCourseTypeHistory(rows, settings) };
+}
+
+function resolveCourseType(data, current = null, context = null) {
+  if (current) {
+    const identityChanged = classGroupLookupKey(current) !== classGroupLookupKey(data);
+    const protectedType = current.course_type_source !== "auto" || isEffective(current)
+      || (["manual", "import", "legacy"].includes(text(current.teacher_salary_source)) && optionalNumber(current.teacher_salary) !== null)
+      || (current.teacher_base_salary_source === "manual" && optionalNumber(current.teacher_base_salary_override) !== null);
+    if (["manual", "legacy"].includes(current.course_type_source) && text(current.grade) !== text(data.grade)
+      && !courseTypeOptions(data.grade, context?.settings || courseTypeSettings()).includes(text(current.course_type))) {
+      throw new Error("人工课程类型不适用于新年级，请先在班级管理调整类型");
+    }
+    if (!identityChanged || protectedType) return text(current.course_type);
   }
-  const identityChanged = current && (text(current.grade) !== text(data.grade) || normalizedStudents(current.student_names) !== normalizedStudents(data.student_names));
-  const value = identityChanged ? "" : text(data.course_type);
-  if (value && (!current || value !== text(current.course_type)) && !choices.includes(value)) throw new Error("课程类型不属于当前年级的候选范围");
-  return value || defaultCourseType(data.grade, data.student_names || data.students_key);
+  const value = current ? "" : text(data.course_type);
+  if (value) {
+    if (!courseTypeOptions(data.grade, context?.settings || courseTypeSettings()).includes(value)) throw new Error("课程类型不属于当前年级的候选范围");
+    return value;
+  }
+  context ||= courseTypeInferenceContext();
+  return context.history({ ...data, id: current?.id }, current?.id)
+    || defaultCourseType(data.grade, data.student_names || data.students_key);
 }
 
 function insertLesson(data, options = {}) {
@@ -11901,10 +11906,13 @@ function insertLesson(data, options = {}) {
   if (normalizedInput.error) throw new Error(normalizedInput.error);
   data = normalizedInput.data;
   const monthKey = data.month_key || getSetting("month_key");
+  data.date = text(data.date || monthKey);
   const status = text(data.status) || deriveStatus(data);
   const legacy = legacyStatusFields(status);
-  const salary = resolvedTeacherSalaryForLesson(data, options);
-  const courseType = resolveCourseType(data, options.preserveCourseType ? data : null);
+  const courseType = options.preserveCourseType ? text(data.course_type) : options.explicitSource === "import" && !text(data.course_type)
+    ? defaultCourseType(data.grade, data.student_names) // Historical imports retain their original compatibility rules.
+    : resolveCourseType(data, null, options.courseTypeContext);
+  const salary = resolvedTeacherSalaryForLesson({ ...data, course_type: courseType }, options);
   const result = db.prepare(`
     INSERT INTO lessons(
       teacher_name, date, lesson_status, time_slot, classroom, grade, subject,
@@ -11980,16 +11988,16 @@ function lessonStatusPatchPayload(current, nextData) {
 }
 
 // Shared derived-field preparation for ordinary single and batch edits.
-function commonLessonPatch(current, incoming) {
+function commonLessonPatch(current, incoming, courseTypeContext = null) {
   const payload = { updated_at: new Date().toISOString() };
-  payload.course_type = resolveCourseType({ ...current, ...incoming }, current);
+  payload.course_type = resolveCourseType({ ...current, ...incoming }, current, courseTypeContext);
   if (Object.hasOwn(incoming, 'date')) payload.month_key = monthKeyFromDate(incoming.date);
   const matching = ['teacher_name', 'date', 'grade', 'subject', 'student_names', 'time_slot'];
   if (matching.some(field => Object.hasOwn(incoming, field)) && ['', 'empty', 'auto'].includes(text(current.teacher_salary_source))) {
-    Object.assign(payload, resolvedTeacherSalaryForLesson({ ...current, ...incoming, teacher_salary_present: false }));
+    Object.assign(payload, resolvedTeacherSalaryForLesson({ ...current, ...incoming, course_type: payload.course_type, teacher_salary_present: false }));
     delete payload.warning;
   }
-  Object.assign(payload, lessonStatusPatchPayload(current, incoming));
+  Object.assign(payload, lessonStatusPatchPayload(current, { ...incoming, course_type: payload.course_type }));
   return payload;
 }
 
@@ -12123,24 +12131,23 @@ function createLessonsBatch(rows) {
   for (const item of items) {
     const normalized = normalizeLessonPersistenceInput(item);
     if (normalized.error) return { error: normalized.error, status: 400 };
-    const source = item.source_id ? get("SELECT course_type FROM lessons WHERE id=?", [Number(item.source_id)]) : null;
+    const nameError = teacherNameError(normalized.data.teacher_name);
+    if (nameError) return { error: nameError, status: 400 };
+    if (!validDateKey(text(normalized.data.date))) return { error: `目标日期无效：${text(normalized.data.date) || "空"}`, status: 400 };
+    const source = item.source_id ? get("SELECT * FROM lessons WHERE id=?", [Number(item.source_id)]) : null;
     if (text(item.course_type) && (!source || source.course_type !== item.course_type)) return { error: "复制只能保留原课程类型，人工修改请在班级管理操作", status: 400 };
-    normalizedItems.push(normalized.data);
+    const preserve = Boolean(source && classGroupLookupKey(source) === classGroupLookupKey(normalized.data));
+    normalizedItems.push({ data: { ...normalized.data, course_type: preserve ? source.course_type : "", course_type_source: preserve ? source.course_type_source : "auto" }, preserve });
   }
   return withTransaction(() => {
     const created = [];
-    for (const item of normalizedItems) {
-      const nameError = teacherNameError(item.teacher_name);
-      if (nameError) return { error: nameError, status: 400 };
-      if (!validDateKey(text(item.date))) {
-        return { error: `目标日期无效：${text(item.date) || "空"}`, status: 400 };
-      }
-      const source = item.source_id ? get("SELECT course_type,course_type_source FROM lessons WHERE id = ?", [Number(item.source_id)]) : null;
+    // Snapshot before any insertion, including explicit copies in this batch.
+    const courseTypeContext = normalizedItems.some(item => !item.preserve) ? courseTypeInferenceContext() : null;
+    for (const { data: item, preserve } of normalizedItems) {
       created.push(insertLesson({
         ...item,
-        course_type_source: source?.course_type_source,
         month_key: text(item.month_key) || monthKeyFromDate(item.date) || getSetting("month_key"),
-      }, { preserveCourseType: Boolean(source && source.course_type === item.course_type) }));
+      }, { preserveCourseType: preserve, courseTypeContext }));
     }
     return { ok: true, created: created.length, lessons: created };
   });
@@ -14384,11 +14391,12 @@ async function handleApi(req, res, url) {
     } catch (error) { return sendError(res, 400, error.message); }
     db.exec('SAVEPOINT batch_lesson_edit');
     try {
+      const courseTypeContext = [incoming, ...localChanges.values()].some(change => ['teacher_name', 'grade', 'subject'].some(key => Object.hasOwn(change, key))) ? courseTypeInferenceContext() : null;
       const patches = ids.map(id => {
         const current = get('SELECT * FROM lessons WHERE id=?', [id]);
         if (!current) throw new Error(`课程 #${id} 不存在`);
         const individual = { ...incoming, ...(localChanges.get(id) || {}) };
-        const payload = { ...individual, ...commonLessonPatch(current, individual) };
+        const payload = { ...individual, ...commonLessonPatch(current, individual, courseTypeContext) };
         if (canonicalRole(user.role) === 'teacher' && ![current.teacher_name, payload.teacher_name || current.teacher_name].every(name => uniqueNames([...(user.bound_teacher_names || []), user.teacher_name]).includes(name))) throw Object.assign(new Error('课程超出教师范围'), { status: 403 });
         if (!filterLessonsByRolePrefilter([current], user, 'lessons').length || !filterLessonsByRolePrefilter([{ ...current, ...payload }], user, 'lessons').length) throw Object.assign(new Error('课程超出可修改范围'), { status: 403 });
         return { id, current, payload };
@@ -14447,14 +14455,14 @@ async function handleApi(req, res, url) {
       if (nameError) return sendError(res, 400, nameError);
     }
     const payload = { ...incoming, updated_at: new Date().toISOString() };
-    try { payload.course_type = resolveCourseType({ ...current, ...incoming }, current); }
-    catch (error) { return sendError(res, 400, error.message); }
     delete payload.teacher_salary_source;
     delete payload.teacher_salary_rule_id;
     delete payload.teacher_base_salary_override;
     delete payload.teacher_base_salary_source;
     delete payload.allow_conflicts;
     if (Object.prototype.hasOwnProperty.call(incoming, "teacher_salary")) {
+      try { payload.course_type = resolveCourseType({ ...current, ...incoming }, current); }
+      catch (error) { return sendError(res, 400, error.message); }
       const manualSalary = optionalNumber(incoming.teacher_salary);
       payload.teacher_salary = manualSalary;
       payload.teacher_salary_source = manualSalary === null ? "empty" : "manual";
@@ -14467,10 +14475,11 @@ async function handleApi(req, res, url) {
         } catch (error) { return sendError(res, 400, error.message); }
         payload.teacher_base_salary_source = manualSalary == null ? "auto" : "manual";
       }
+      Object.assign(payload, lessonStatusPatchPayload(current, { ...incoming, course_type: payload.course_type }));
     } else {
-      Object.assign(payload, commonLessonPatch(current, incoming));
+      try { Object.assign(payload, commonLessonPatch(current, incoming)); }
+      catch (error) { return sendError(res, 400, error.message); }
     }
-    Object.assign(payload, lessonStatusPatchPayload(current, incoming));
     const conflictReport = lessonSaveConflicts({ ...current, ...payload }, { excludeLessonId: Number(lessonMatch[1]) });
     if (conflictReport.issue_count && !body.allow_conflicts) {
       return sendJson(res, {
