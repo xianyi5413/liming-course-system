@@ -624,10 +624,10 @@ function cacheInvalidationPrefixes(path = "") {
   const base = String(path).split("?")[0];
   if (/^\/api\/(salary-tables|salary-templates|class-groups\/course-type|teacher-monthly-performance|teacher-detail\/salary)/.test(base)) return ["/api/salary-tables", "/api/salary-templates", "/api/class-groups", "/api/teacher-detail", "/api/lessons-range", "/api/bootstrap", "/api/dashboard", "/api/finance-summary"];
   if (base.startsWith("/api/student-grade-stages")) return ["/api/student-grade-stages/conflicts", "/api/students", "/api/recharges", "/api/bootstrap", "/api/dashboard", "/api/finance-summary"];
-  if (base.startsWith("/api/recharges")) return ["/api/recharges", "/api/bootstrap", "/api/dashboard", "/api/finance-summary"];
+  if (base.startsWith("/api/recharges")) return ["/api/recharges", "/api/student/", "/api/bootstrap", "/api/dashboard", "/api/finance-summary"];
   if (base.startsWith("/api/student-pricing")) return ["/api/student/", "/api/student-pricing", "/api/lessons-range", "/api/bootstrap", "/api/dashboard", "/api/finance-summary"];
   if (base.startsWith("/api/teacher-salary-rules")) return ["/api/teacher-salary-rules", "/api/lessons-range", "/api/bootstrap", "/api/dashboard", "/api/finance-summary"];
-  if (base.startsWith("/api/lessons")) return ["/api/teachers", "/api/class-groups", "/api/student-pricing", "/api/teacher-detail", "/api/bootstrap", "/api/lessons", "/api/schedule-conflicts", "/api/dashboard", "/api/finance-summary"];
+  if (base.startsWith("/api/lessons")) return ["/api/teachers", "/api/class-groups", "/api/student/", "/api/student-pricing", "/api/teacher-detail", "/api/bootstrap", "/api/lessons", "/api/schedule-conflicts", "/api/dashboard", "/api/finance-summary", "/api/course-notice", "/api/teacher-course-notice"];
   if (base.startsWith("/api/auth")) return [];
   return [];
 }
@@ -683,6 +683,7 @@ async function request(path, options = {}) {
     }
     if (method !== "GET") {
       clearStudentQueryCache();
+      if (String(path).startsWith("/api/lessons")) clearCourseNotices();
       SearchTools.clear();
       if (state && /^\/api\/(salary-tables|salary-templates|class-groups\/course-type|teacher-monthly-performance|teacher-detail\/salary|recharges|lessons|fee-overrides|student-pricing|pricing|opening-balances)/.test(String(path))) state.full_bootstrap_key = "";
       invalidateRequestCache(cacheInvalidationPrefixes(path));
@@ -2506,14 +2507,21 @@ function resetCourseNoticeFilterToThisWeek() {
   courseNoticeState = { data: null, busy: false, error: "", loadedQuery: "" };
 }
 
+function clearCourseNotices() {
+  courseNoticeState = { data: null, busy: false, error: "", loadedQuery: "" };
+  teacherCourseNoticeState = { ...courseNoticeState };
+}
+
 async function loadCourseNoticeData(force = false) {
   ensureCourseNoticeFilterDates();
   const query = courseNoticeQuery();
   if (!force && courseNoticeState.loadedQuery === query && courseNoticeState.data) return;
   courseNoticeState = { ...courseNoticeState, busy: true, error: "" };
+  const pending = courseNoticeState;
   render();
   try {
     const data = await request(`/api/course-notice?${query}`);
+    if (courseNoticeState !== pending) return;
     courseNoticeState = { data, busy: false, error: "", loadedQuery: query };
     logClientOperation("parent_notice_generate", {
       content: `生成家长课程通知：${courseNoticeFilter.start} 至 ${courseNoticeFilter.end}`,
@@ -2522,6 +2530,7 @@ async function loadCourseNoticeData(force = false) {
       details: { start: courseNoticeFilter.start, end: courseNoticeFilter.end, object_count: (data.send_objects || data.items || []).length },
     });
   } catch (error) {
+    if (courseNoticeState !== pending) return;
     courseNoticeState = { data: null, busy: false, error: error.message, loadedQuery: query };
   }
   render();
@@ -2559,9 +2568,11 @@ async function loadTeacherCourseNoticeData(force = false) {
   if (!force && teacherCourseNoticeState.loadedQuery === query && teacherCourseNoticeState.data) return;
   if (teacherCourseNoticeState.loadedQuery && teacherCourseNoticeState.loadedQuery !== query) teacherCourseNoticeSimpleActions = {};
   teacherCourseNoticeState = { ...teacherCourseNoticeState, busy: true, error: "" };
+  const pending = teacherCourseNoticeState;
   render();
   try {
     const data = await request(`/api/teacher-course-notice?${query}`);
+    if (teacherCourseNoticeState !== pending) return;
     teacherCourseNoticeState = { data, busy: false, error: "", loadedQuery: query };
     logClientOperation("teacher_notice_generate", {
       content: `生成老师课程通知：${teacherCourseNoticeFilter.start} 至 ${teacherCourseNoticeFilter.end}`,
@@ -2570,6 +2581,7 @@ async function loadTeacherCourseNoticeData(force = false) {
       details: { start: teacherCourseNoticeFilter.start, end: teacherCourseNoticeFilter.end, object_count: (data.send_objects || data.items || []).length },
     });
   } catch (error) {
+    if (teacherCourseNoticeState !== pending) return;
     teacherCourseNoticeState = { data: null, busy: false, error: error.message, loadedQuery: query };
   }
   render();
@@ -5557,6 +5569,10 @@ function passwordEyeIcon(visible) {
 
 function renderLogin(error = "") {
   ++loadGeneration;
+  state = null;
+  clearCourseNotices();
+  courseNoticeSimpleActions = {};
+  teacherCourseNoticeSimpleActions = {};
   invalidateRequestCache();
   clearStudentQueryCache();
   DataWorkflows.resetSession();
@@ -8527,9 +8543,13 @@ async function loadWeekMatrixRangeOnly() {
   ensureMatrixRange();
   const matrixStart = matrixRange.start;
   const matrixEnd = matrixRange.end;
-  if (!matrixStart || !matrixEnd) return;
+  if (!matrixStart || !matrixEnd || view !== "weekMatrix") return false;
+  const generation = ++loadGeneration, account = auth.user?.id;
   const result = await request(lessonsRangeUrl({ start: matrixStart, end: matrixEnd }, "weekMatrix"));
+  if (generation !== loadGeneration || view !== "weekMatrix" || account !== auth.user?.id ||
+      matrixStart !== matrixRange.start || matrixEnd !== matrixRange.end) return false;
   state.week_lessons = result.lessons || [];
+  return true;
 }
 
 function bindMatrixViewTabEvents() {
@@ -8562,7 +8582,7 @@ function switchMatrixViewOnly(nextView) {
 
 async function refreshWeekMatrixView({ reloadRange = false } = {}) {
   ensureMatrixRange();
-  if (reloadRange) await loadWeekMatrixRangeOnly();
+  if (reloadRange && !await loadWeekMatrixRangeOnly()) return;
   if (view !== "weekMatrix" || !document.querySelector(".matrix-view-region")) {
     render();
     return;

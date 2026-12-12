@@ -69,6 +69,34 @@ async function openView(browser, group, view) {
   }
 }
 
+test("late matrix ranges and notice responses cannot overwrite a newer view or login", async () => withBrowser(async browser => {
+  await browser.login("boss", "123456");
+  const result = await browser.evaluate(`(async () => {
+    setActiveView('weekMatrix');
+    const realRequest = request, pending = [];
+    try {
+      request = () => new Promise(resolve => pending.push(resolve));
+      matrixRange = {start:'2026-07-01',end:'2026-07-07'};
+      const first = loadWeekMatrixRangeOnly();
+      matrixRange = {start:'2026-08-01',end:'2026-08-07'};
+      const next = loadWeekMatrixRangeOnly();
+      pending[1]({lessons:[{id:7502}]});
+      await next;
+      pending[0]({lessons:[{id:7501}]});
+      await first;
+      const id = state.week_lessons[0].id;
+      setActiveView('dashboard');
+      const notice = loadCourseNoticeData(true), teacher = loadTeacherCourseNoticeData(true);
+      auth.user = null;
+      renderLogin();
+      pending.slice(2).forEach(resolve => resolve({items:[]}));
+      await Promise.all([notice,teacher]);
+      return [id,courseNoticeState.data,teacherCourseNoticeState.data,state];
+    } finally { request = realRequest; }
+  })()`);
+  assert.deepEqual(result, [7502, null, null, null]);
+}));
+
 const scenarios = [
   { name: "费用汇总", group: "students", view: "summary", title: "学生费用汇总", row: ".student-summary-table tbody tr:not(.empty)", text: "首次加载学生" },
   { name: "学生查询规则", group: "students", view: "studentQuery", title: "学生查询", row: ".student-pricing-rule-row", text: "首次加载学生", direct: true },

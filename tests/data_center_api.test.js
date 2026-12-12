@@ -76,6 +76,24 @@ test("preflight detail and CSV expose safe role diagnostics only to data-center 
   const repaired = new DatabaseSync(databasePath); repaired.prepare("UPDATE users SET role='owner' WHERE id=?").run(inserted.lastInsertRowid); repaired.close();
   const rechecked = await fetch(`http://127.0.0.1:${port}/api/data-center/preflight`, { headers: { cookie: ownerCookie } }); const result = await rechecked.json(); assert.equal(rechecked.status, 200); assert.equal(result.ok, true);
 });
+test("backup completing after logout keeps its audit trail and withholds the records", async () => {
+  const headers = { cookie: await login("boss"), "content-type": "application/json" };
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const lastId = db.prepare("SELECT IFNULL(MAX(id),0) id FROM backup_records").get().id;
+    const started = db.prepare("SELECT id FROM backup_records WHERE id > ?");
+    const pending = fetch(`http://127.0.0.1:${port}/api/data-center/backups`, { method: "POST", headers, body: "{}" });
+    for (let i = 0; i < 500 && !started.get(lastId); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const { id } = started.get(lastId);
+    const logout = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, { method: "POST", headers, body: "{}" });
+    assert.equal(logout.status, 200);
+    const response = await pending;
+    assert.equal(response.status, 403);
+    assert.doesNotMatch(await response.text(), /"records?"|\.xlsx/);
+    assert.equal(db.prepare("SELECT status FROM backup_records WHERE id=?").get(id).status, "success");
+    assert.ok(db.prepare("SELECT 1 FROM operation_logs WHERE target_type='backup_records' AND target_id=?").get(String(id)));
+  } finally { db.close(); }
+});
 test("owner creates and verifies a managed full Excel backup", async () => {
   const headers = { cookie: ownerCookie, "content-type": "application/json" };
   const created = await fetch(`http://127.0.0.1:${port}/api/data-center/backups`, { method: "POST", headers, body: "{}" });

@@ -19,6 +19,7 @@ function responseDigest(name, body) {
   if (name === 'dashboard') delete value.current_time;
   if (name === 'logs') delete value.items;
   if (name === 'save' || name === 'insert') delete value.updated_at;
+  if (name === 'insert') delete value.created_at;
   return hash(JSON.stringify(value));
 }
 

@@ -1124,6 +1124,12 @@ function runDataRequest(user, kind, options) {
     });
   });
 }
+// The worker may finish after logout, account suspension or a permission change.
+function dataRequestUser(req, url, initial) {
+  const current = currentUser(req);
+  if (current?.id !== initial.id || !authorizeApi(current, req, url)) return null;
+  return isWriteMethod(req.method) && userReadonly(current) && !isReadonlySafeMutation(req, url) ? null : current;
+}
 function backupService() {
   if (!backupServiceInstance) backupServiceInstance = new BackupService({ dbPath, dataDir, appVersion: APP_VERSION, remoteUploader: (options) => baiduBackupManager().upload({ ...options, remoteDirectory: options.remoteDirectory || loadFullBackupSettings(dbPath).remote_directory }) });
   return backupServiceInstance;
@@ -12362,7 +12368,10 @@ async function handleApi(req, res, url) {
     return sendError(res, 403, READONLY_WRITE_MESSAGE);
   }
   if (!authorizeApi(user, req, url)) return sendError(res, 403, "当前角色无权访问此功能");
-  if (req.method !== "GET") clearDerivedCache(`${req.method} ${url.pathname}`);
+  if (req.method !== "GET") {
+    req.invalidatesDerivedCache = true;
+    clearDerivedCache(`${req.method} ${url.pathname}`);
+  }
 
   if (url.pathname.startsWith('/api/tuoguan/')) {
     const action=url.pathname.slice('/api/tuoguan/'.length);
@@ -13628,8 +13637,7 @@ async function handleApi(req, res, url) {
       let buffer;
       try { buffer = await fs.promises.readFile(artifact); }
       finally { await fs.promises.rm(artifact, { force: true }); }
-      const current = currentUser(req);
-      if (current?.id !== user.id || !authorizeApi(current, req, url)) {
+      if (!dataRequestUser(req, url, user)) {
         throw Object.assign(new Error("登录状态或导出权限已变化"), { code: "EXPORT_ACCESS_CHANGED" });
       }
       writeOperationLog(user, {
@@ -13855,7 +13863,9 @@ async function handleApi(req, res, url) {
       const settings = loadFullBackupSettings(dbPath);
       const { result } = await runDataRequest(user, "local-backup", { includeOperationLogs: settings.local_include_operation_logs });
       writeOperationLog(user, { operation_type: "创建全量数据备份", operation_content: `服务器备份成功：${result.record.filename}`, target_type: "backup_records", target_id: String(result.record.id), details: { id: result.record.id, backup_format: result.record.backup_format, sha256: result.record.sha256 } }, req);
-      return sendJson(res, { ...result, record: dataCenterBackupDto(result.record, user), records: backupService().list().map(row => dataCenterBackupDto(row, user)) }, 201);
+      const current = dataRequestUser(req, url, user);
+      if (!current) return sendError(res, 403, "登录状态或备份权限已变化");
+      return sendJson(res, { ...result, record: dataCenterBackupDto(result.record, current), records: backupService().list().map(row => dataCenterBackupDto(row, current)) }, 201);
     } catch (error) {
       writeOperationLog(user, { operation_type: "创建全量数据备份", operation_content: "服务器备份失败", target_type: "backup_records", target_id: "manual", result_status: "failure", details: { code: error.code || "BACKUP_FAILED" } }, req);
       return sendDataPreflightFailure(res, error, error.message || "备份失败", ["BACKUP_ALREADY_RUNNING", "JOB_BUSY"].includes(error.code) ? 409 : 500);
@@ -13888,7 +13898,9 @@ async function handleApi(req, res, url) {
     try {
       const { result: record } = await runDataRequest(user, "verify-backup", { backupId: Number(dataBackupVerify[1]) });
       writeOperationLog(user, { operation_type: "验证全量数据备份", operation_content: `验证成功：${record.filename}`, target_type: "backup_records", target_id: String(record.id) }, req);
-      return sendJson(res, { ok: true, record: dataCenterBackupDto(record, user) });
+      const current = dataRequestUser(req, url, user);
+      if (!current) return sendError(res, 403, "登录状态或备份权限已变化");
+      return sendJson(res, { ok: true, record: dataCenterBackupDto(record, current) });
     } catch (error) { return sendError(res, error.code === "JOB_BUSY" ? 409 : 400, error.message || "验证失败"); }
   }
   const dataBackupMetadata = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)$/);
@@ -15682,6 +15694,9 @@ const server = http.createServer(async (req, res) => {
   } catch (error) {
     console.error(error);
     sendError(res, error.status || 500, error.message || "Internal server error");
+  } finally {
+    // A read can repopulate old balances while this request is awaiting its body.
+    if (req.invalidatesDerivedCache) clearDerivedCache("write completed");
   }
 });
 
