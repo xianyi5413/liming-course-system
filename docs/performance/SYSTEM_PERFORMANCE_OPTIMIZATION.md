@@ -214,3 +214,41 @@ node "$d/local-check.cjs" after
 ## 上线前边界
 
 隔离测试完成后启动本机服务前，运行库 52 张表与快照的行摘要一致，完整性 ok，外键错误为 0。启动会按原逻辑初始化索引、刷新系统角色时间及检查当日备份。已另存并核验可能轮换的旧日备份。未向真实课程或账本写入测试数据，未部署生产或连接真实网盘。正式 Docker 内的合计峰值、Nginx 压缩与缓存头、慢网络、真实网盘任务、手机硬件和 Excel/WPS 人工打开待实际环境确认。优先跟踪班级大表、家长通知预览和低内存下的分表读取，再评估是否进一步拆分缓存或后台任务。
+
+## 本地 5177 手工启动与核对
+
+北京时间 2026-12-12 10:53 复核。首次推送后自动审批拒绝通过 PowerShell Start-Process 启动本地服务，返回 `blocked by policy`，没有更具体原因。没有尝试绕过。端口无监听，PID、运行版本、运行库路径均无法从进程确认，访问 /api/version 失败。磁盘前后端均为 `20261212-system-performance`，预计运行库为本项目 data/liming-local.sqlite。审批拒绝后 52 表摘要仍一致。Edge 和写入验收全部使用隔离端口及数据库。
+
+已核对项目目录、Node 24.15.0、入口、数据库文件和版本标识，两段命令均通过 PowerShell 语法解析，尚未对真实 5177 执行成功。请使用本机 PowerShell，第一窗口前台运行并保持开启。原有定时备份已开启，启动会检查是否需要补做本地备份和按留存策略轮换。受影响的旧日备份与校验文件已另存于本机 `.tuoguan-local/system-perf/pre-start-retention/`。本次检查时未发现网盘配置及授权文件。
+
+```powershell
+$project = 'E:\Learning-学习\按软件分类\GitHubProjects\liming-course-system'
+Set-Location -LiteralPath $project
+if ((git branch --show-current) -ne 'feature/system-wide-performance-optimization') { throw '分支不符' }
+if ((git status --porcelain) -or ((git rev-parse HEAD) -ne (git rev-parse '@{upstream}'))) { throw '请先核对本地工作区和跟踪分支' }
+if (Get-NetTCPConnection -State Listen -LocalPort 5177 -ErrorAction SilentlyContinue) { throw '端口已占用，请先核对进程' }
+$env:HOST = '127.0.0.1'
+$env:PORT = '5177'
+$env:APP_VERSION = $null
+$env:APP_GIT_COMMIT = $null
+$env:DATA_DIR = (Resolve-Path -LiteralPath '.\data').Path
+$env:DB_PATH = (Resolve-Path -LiteralPath '.\data\liming-local.sqlite').Path
+git rev-parse HEAD
+node .\src\server.js
+```
+
+第二窗口执行以下检查。将监听 PID 与第一窗口 Runtime 的 pid 对照，将第一窗口 SQLite 行与项目 data 目录的文件路径对照，Git 行应与当前 HEAD 一致。若端口后来已有监听，先核实进程，不要盲目结束它。
+
+```powershell
+Set-Location -LiteralPath 'E:\Learning-学习\按软件分类\GitHubProjects\liming-course-system'
+$listener = Get-NetTCPConnection -State Listen -LocalPort 5177 -ErrorAction Stop
+Get-Process -Id $listener.OwningProcess | Select-Object Id, ProcessName, Path
+$base = 'http://127.0.0.1:5177'
+$v = Invoke-RestMethod -Uri "$base/api/version" -TimeoutSec 5
+$v
+if ($v.git_commit -ne (git rev-parse HEAD) -or $v.source_dirty -or $v.app_version -ne '20261212-system-performance') { throw '后端版本不符' }
+$html = (Invoke-WebRequest -Uri "$base/" -UseBasicParsing).Content
+if (-not $html.Contains('/app.js?v=20261212-system-performance')) { throw '前端版本不符' }
+node -e "fetch('http://127.0.0.1:5177/app.js?v=20261212-system-performance').then(r=>r.arrayBuffer()).then(b=>require('node:assert/strict').deepEqual(Buffer.from(b),require('node:fs').readFileSync('public/app.js')))"
+if ($LASTEXITCODE -ne 0) { throw '实际脚本不符' }
+```
