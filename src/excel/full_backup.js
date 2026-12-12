@@ -71,11 +71,32 @@ function text(value) { return String(value ?? "").trim(); }
 function splitList(value) { return text(value).split(/[、,，;；\n\r]/).map((item) => item.trim()).filter(Boolean); }
 function joinList(values) { return [...new Set((values || []).map(text).filter(Boolean))].join("；"); }
 function weekdayCn(value) { if (!value) return ""; const date = new Date(`${value}T00:00:00`); return Number.isNaN(date.getTime()) ? "" : ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()]; }
-function sha256(value) { return crypto.createHash("sha256").update(value).digest("hex"); }
+function sha256(value) { return crypto.hash("sha256", value); }
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   return JSON.stringify(value);
+}
+// Workbook rows contain JSON scalars. Hash bounded batches in the original
+// bracket/comma format; retain canonical() semantics for sparse external rows.
+function sheetDigest(rows) {
+  const hash = crypto.createHash("sha256").update("[");
+  for (let offset = 0; offset < rows.length; offset += 512) {
+    const batch = rows.slice(offset, offset + 512);
+    const dense = batch.every(row => !row.includes(undefined) && row.every(v => v === null || typeof v !== "object"));
+    if (offset) hash.update(",");
+    hash.update((dense ? JSON.stringify(batch) : canonical(batch)).slice(1, -1));
+  }
+  return hash.update("]").digest("hex");
+}
+
+// Repeated nulls, flags, identifiers and timestamps have identical typed
+// digests. Bound the cache to this operation and never retain large texts.
+function fieldDigest(value, digests) {
+  if (digests.has(value)) return digests.get(value);
+  const digest = sha256(canonical(value));
+  if (digests.size < 4096 && (typeof value !== "string" || value.length <= 80)) digests.set(value, digest);
+  return digest;
 }
 function safeTimestamp(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(date).reduce((out, part) => ({ ...out, [part.type]: part.value }), {});
@@ -86,8 +107,8 @@ function tableExists(db, table) { return !!db.prepare("SELECT 1 FROM sqlite_sche
 function tableColumns(db, table) { return db.prepare(`PRAGMA table_info(${JSON.stringify(table)})`).all().map((row) => row.name); }
 const exportCollator = new Intl.Collator('zh-Hans-CN', { numeric: true });
 function compareRows(fields) { return (left, right) => { for (const field of fields) { const a = left[field]; const b = right[field]; const result = typeof a === "number" && typeof b === "number" ? a - b : exportCollator.compare(String(a ?? ""), String(b ?? "")); if (result) return result; } return 0; }; }
-function sourceDefinition(table) { return SOURCE_TABLE_DEFINITIONS.find((item) => item.source_table === table); }
-function recordKey(table, row) { const fields = sourceDefinition(table)?.key_fields || ["id"]; return canonical(fields.map((field) => row[field])); }
+const recordFields = new Map(SOURCE_TABLE_DEFINITIONS.map(item => [item.source_table, item.key_fields]));
+function recordKey(table, row) { const fields = recordFields.get(table) || ["id"]; return canonical(fields.map((field) => row[field])); }
 function safeSettingRows(rows) { return rows.filter((row) => SETTING_LABELS[row.key] && !SECRET_SETTING_PATTERN.test(row.key)); }
 
 function ensureSchemaCompatible(db) {
@@ -225,7 +246,7 @@ function addLongText(chunks, table, key, field, value) {
 function addMapping(mapping, chunks, sheetName, rowNumber, table, key, field, value) {
   const type = valueType(value); let encoded = type === "null" ? "" : String(value);
   if (encoded.length > LONG_TEXT_CHUNK_SIZE) encoded = addLongText(chunks, table, key, field, encoded);
-  mapping.push([sheetName, rowNumber || 0, table, key, field, encoded, type, sha256(canonical(value))]);
+  mapping.rows.push([sheetName, rowNumber || 0, table, key, field, encoded, type, fieldDigest(value, mapping.digests)]);
 }
 
 function visibleCell(value, mappingContext) {
@@ -244,15 +265,15 @@ function visibleCell(value, mappingContext) {
 
 function buildVisibleSheet(definition, records, mapping, chunks, mappedRows) {
   const headers = definition.columns.map((column) => column.display_name); const rows = [headers];
+  const represented = new Set(definition.columns.map((column) => column.source_field).filter(Boolean));
+  if (definition.key === "operation_logs") represented.add("result_status");
+  if (definition.key === "roles") { represented.add("readonly"); represented.add("is_system"); }
+  if (definition.key === "users") represented.add("status");
   records.forEach((record, index) => {
     const rowNumber = index + 2; const source = record.source; const key = source ? recordKey(definition.source_table, source) : "";
     rows.push(definition.columns.map((column) => visibleCell(record.visible[column.field_key], source && column.source_field ? { mapping, chunks, sheet: definition.sheet_name, rowNumber, table: definition.source_table, key, field: column.source_field } : null)));
     if (!source) return;
     mappedRows.add(`${definition.source_table}\u0000${key}`);
-    const represented = new Set(definition.columns.map((column) => column.source_field).filter(Boolean));
-    if (definition.key === "operation_logs") represented.add("result_status");
-    if (definition.key === "roles") { represented.add("readonly"); represented.add("is_system"); }
-    if (definition.key === "users") represented.add("status");
     for (const [field, value] of Object.entries(source)) {
       if (definition.key === "operation_logs" && FORBIDDEN_OPERATION_FIELDS.has(field)) continue;
       if (definition.key === "users" && field === "password_hash") continue;
@@ -286,6 +307,14 @@ function expectedSheetNames() { return [...WORKBOOK_SEQUENCE]; }
 function expectedVisibleSheetNames() { return [...VISIBLE_SHEET_NAMES]; }
 
 function buildFullDataBufferFromSourceData(sourceData, options = {}) {
+  // Keep the generation-only maps and rows out of scope while decoding the
+  // finished ZIP for independent structural validation.
+  const generated = generateWorkbook(sourceData, options);
+  options.onProgress?.('verify_file', 95, '正在检查生成文件');
+  return { ...generated, structure: validateWorkbookStructure(generated.buffer) };
+}
+
+function generateWorkbook(sourceData, options) {
   const operationLogsIncluded = options.includeOperationLogs !== false;
   sourceData = { ...sourceData };
   for (const definition of SOURCE_TABLE_DEFINITIONS) if (!Array.isArray(sourceData[definition.source_table])) sourceData[definition.source_table] = [];
@@ -310,7 +339,8 @@ function buildFullDataBufferFromSourceData(sourceData, options = {}) {
       context.completedPriceLessons.get(key).push(lesson);
     }
   }
-  const mapping = []; const chunks = []; const mappedRows = new Set(); const visibleCounts = {}; const visibleSheets = [];
+  const mapping = { rows: [["来源工作表", "来源行号", "来源表", "记录标识", "技术字段", "技术值", "数据类型", "SHA-256"]], digests: new Map() };
+  const chunks = []; const mappedRows = new Set(); const visibleCounts = {}; const visibleSheets = [];
   for (const definition of VISIBLE_SHEET_DEFINITIONS) {
     const records = visibleRecords(definition, sourceData, context); visibleCounts[definition.sheet_name] = records.length;
     for (const record of records) for (const field of ['student_names', 'students_display', 'students_key']) {
@@ -328,18 +358,18 @@ function buildFullDataBufferFromSourceData(sourceData, options = {}) {
     }
   }
   const authRows = [["账号", "密码哈希", "SHA-256"], ...sourceData.users.map((row) => [row.username, row.password_hash, sha256(String(row.password_hash || ""))])];
-  const mappingSheet = { name: "__关系映射", state: "veryHidden", rows: [["来源工作表", "来源行号", "来源表", "记录标识", "技术字段", "技术值", "数据类型", "SHA-256"], ...mapping] };
+  const mappingSheet = { name: "__关系映射", state: "veryHidden", rows: mapping.rows };
   const authSheet = { name: "__账号认证数据", state: "veryHidden", rows: authRows };
   const chunkSheet = { name: "__长文本分片", state: "veryHidden", rows: [["来源表", "来源记录标识", "字段", "分片序号", "总分片数", "文本内容", "SHA-256"], ...chunks] };
   const schemaVersion = Number(options.schemaVersion || 0); const excludedSettings = Number(options.excludedSettings || 0);
   const info = infoSheet({ appVersion: options.appVersion, appGitCommit: options.appGitCommit, createdAt, schemaVersion, visibleCounts, excludedSettings, operationLogsIncluded });
   const digestSheets = [info, ...visibleSheets, mappingSheet, authSheet, chunkSheet];
-  const metadataRows = [["类型", "名称", "值", "SHA-256"], ["元数据", "file_type", FILE_TYPE, ""], ["元数据", "format_version", FORMAT_VERSION, ""], ["元数据", "created_at_utc", createdAt.toISOString(), ""], ["元数据", "schema_version_source", "pragma_user_version", ""], ["元数据", "schema_version", schemaVersion, ""], ["元数据", "operation_logs_included", operationLogsIncluded ? "true" : "false", ""], ...digestSheets.map((sheet) => ["工作表", sheet.name, sheet.rows.length - 1, sha256(canonical(sheet.rows))])];
+  const metadataRows = [["类型", "名称", "值", "SHA-256"], ["元数据", "file_type", FILE_TYPE, ""], ["元数据", "format_version", FORMAT_VERSION, ""], ["元数据", "created_at_utc", createdAt.toISOString(), ""], ["元数据", "schema_version_source", "pragma_user_version", ""], ["元数据", "schema_version", schemaVersion, ""], ["元数据", "operation_logs_included", operationLogsIncluded ? "true" : "false", ""], ...digestSheets.map((sheet) => ["工作表", sheet.name, sheet.rows.length - 1, sheetDigest(sheet.rows)])];
   const metadataSheet = { name: "__恢复元数据", state: "veryHidden", rows: metadataRows };
   const sheets = [info, ...visibleSheets, metadataSheet, mappingSheet, authSheet, chunkSheet];
   options.onProgress?.('workbook', 85, '正在生成 Excel');
-  const buffer = createWorkbook(sheets); options.onProgress?.('verify_file', 95, '正在检查生成文件'); const structure = validateWorkbookStructure(buffer);
-  return { buffer, counts: Object.fromEntries(SOURCE_TABLE_DEFINITIONS.map((item) => [item.source_table, sourceData[item.source_table].length])), visibleCounts, createdAt, schemaVersion, sheets: sheets.map((sheet) => sheet.name), structure };
+  const buffer = createWorkbook(sheets);
+  return { buffer, counts: Object.fromEntries(SOURCE_TABLE_DEFINITIONS.map((item) => [item.source_table, sourceData[item.source_table].length])), visibleCounts, createdAt, schemaVersion, sheets: sheets.map((sheet) => sheet.name) };
 }
 
 function buildFullDataBuffer(db, options = {}) {
@@ -402,16 +432,19 @@ function parseLongChunks(sheet) {
 function parseMappings(sheet, longTexts) {
   const expected = ["来源工作表", "来源行号", "来源表", "记录标识", "技术字段", "技术值", "数据类型", "SHA-256"];
   if (JSON.stringify(sheet.rows[0] || []) !== JSON.stringify(expected)) throw new FullExcelError("FULL_EXCEL_INTERNAL_COLUMNS_INVALID", "关系映射结构无效");
-  const result = [];
-  for (const row of sheet.rows.slice(1)) {
+  const grouped = new Map(), digests = new Map();
+  for (let index = 1; index < sheet.rows.length; index++) {
+    const row = sheet.rows[index];
     const [sourceSheet, sourceRow, table, key, field, encoded, type, digest] = row; let value = encoded;
     if (typeof encoded === "string" && encoded.startsWith(`${LONG_TEXT_MARKER}:`)) {
       value = longTexts.get(`${table}\u0000${key}\u0000${field}`); if (value === undefined) throw new FullExcelError("FULL_EXCEL_LONG_TEXT_MISSING", "关系映射引用的长文本不存在");
     }
-    value = decodeTyped(value, type); if (sha256(canonical(value)) !== digest) throw new FullExcelError("FULL_EXCEL_MAPPING_DIGEST_INVALID", "关系映射摘要不匹配");
-    result.push({ sourceSheet: String(sourceSheet || ""), sourceRow: Number(sourceRow || 0), table: String(table), key: String(key), field: String(field), value });
+    value = decodeTyped(value, type); if (fieldDigest(value, digests) !== digest) throw new FullExcelError("FULL_EXCEL_MAPPING_DIGEST_INVALID", "关系映射摘要不匹配");
+    const groupKey = [sourceSheet || "", Number(sourceRow || 0), String(table), String(key)].join("\u0000");
+    if (!grouped.has(groupKey)) grouped.set(groupKey, {});
+    grouped.get(groupKey)[field] = value;
   }
-  return result;
+  return grouped;
 }
 
 function verifyMetadata(workbook) {
@@ -419,14 +452,12 @@ function verifyMetadata(workbook) {
   if (!sheet || JSON.stringify(sheet.rows[0] || []) !== JSON.stringify(expected)) throw new FullExcelError("FULL_EXCEL_METADATA_INVALID", "恢复元数据结构无效");
   const meta = new Map(sheet.rows.slice(1).filter((row) => row[0] === "元数据").map((row) => [row[1], row[2]]));
   if (meta.get("file_type") !== FILE_TYPE || ![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, FORMAT_VERSION].includes(Number(meta.get("format_version")))) throw new FullExcelError("FULL_EXCEL_FORMAT_INVALID", "文件版本不兼容，请使用 v4 至 v15 完整数据文件");
-  for (const row of sheet.rows.slice(1).filter((item) => item[0] === "工作表")) { const target = workbook.sheetMap.get(row[1]); if (!target || Number(row[2]) !== target.rows.length - 1 || row[3] !== sha256(canonical(target.rows))) throw new FullExcelError("FULL_EXCEL_SHEET_DIGEST_INVALID", `工作表摘要不匹配：${row[1]}`); }
+  for (const row of sheet.rows.slice(1).filter((item) => item[0] === "工作表")) { const target = workbook.sheetMap.get(row[1]); if (!target || Number(row[2]) !== target.rows.length - 1 || row[3] !== sheetDigest(target.rows)) throw new FullExcelError("FULL_EXCEL_SHEET_DIGEST_INVALID", `工作表摘要不匹配：${row[1]}`); }
   return meta;
 }
 
-function reconstructData(workbook, parsedVisible, mappings) {
+function reconstructData(workbook, parsedVisible, grouped) {
   const data = Object.fromEntries(SOURCE_TABLE_DEFINITIONS.map((item) => [item.source_table, []]));
-  const grouped = new Map();
-  for (const item of mappings) { const groupKey = `${item.sourceSheet}\u0000${item.sourceRow}\u0000${item.table}\u0000${item.key}`; if (!grouped.has(groupKey)) grouped.set(groupKey, {}); grouped.get(groupKey)[item.field] = item.value; }
   // Index once by sheet/row/table instead of rescanning every hidden mapping for
   // each visible row. Keep duplicate candidates detectable as before.
   const byVisibleRow = new Map();
@@ -530,9 +561,12 @@ function validateData(data, parsedVisible) {
   for (const row of parsedVisible.students) validateGradeStages(row.value);
 }
 
-function verifyFullData(input, { onProgress = () => {} } = {}) {
+function verifyFullData(input, { onProgress = () => {}, convertTemplate } = {}) {
   onProgress('read_workbook', 20, '正在读取工作簿');
   const buffer = Buffer.isBuffer(input) ? input : fs.readFileSync(path.resolve(input)); const structure = validateWorkbookStructure(buffer); const workbook = structure.workbook;
+  if (convertTemplate && !workbook.sheetMap.has("__恢复元数据")) {
+    return verifyFullData(convertTemplate(workbook), { onProgress });
+  }
   onProgress('structure', 35, '正在校验结构');
   const info = workbook.sheetMap.get("导出说明"); const infoMap = new Map((info?.rows || []).slice(1).map((row) => [row[0], row[1]])); if (![4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, FORMAT_VERSION].includes(Number(infoMap.get("格式版本")))) throw new FullExcelError("FULL_EXCEL_FORMAT_INVALID", "文件版本不兼容，请使用 v4 至 v15 完整数据文件");
   if (JSON.stringify(workbook.sheets.map((sheet) => sheet.name)) !== JSON.stringify(expectedSheetNames().filter(name=>Number(infoMap.get("格式版本"))>=14 || !["托管学生","托管每日签到","托管充值流水","托管收费规则"].includes(name)))) throw new FullExcelError("FULL_EXCEL_SHEET_ORDER_INVALID", "工作表名称或顺序不符合格式版本");
@@ -554,8 +588,12 @@ function verifyFullData(input, { onProgress = () => {} } = {}) {
   return { ok: true, file_type: FILE_TYPE, format: FILE_TYPE, version: Number(metadata.get("format_version")), operation_logs_included: operationLogsIncluded, data, counts, visible_counts: Object.fromEntries(VISIBLE_SHEET_DEFINITIONS.map((definition) => [definition.sheet_name, parsedVisible[definition.key].length])), workbook, structure };
 }
 
-function restoreFullData({ dbPath, inputPath, onProgress = () => {} }) {
-  const verified = verifyFullData(inputPath, { onProgress }); const target = path.resolve(dbPath); if (!fs.existsSync(target)) throw new FullExcelError("FULL_EXCEL_TARGET_DB_NOT_FOUND", "目标数据库不存在，请先初始化数据库结构"); const db = new DatabaseSync(target);
+function restoreFullData({ dbPath, inputPath, onProgress = () => {}, convertTemplate, beforeWrite }) {
+  // Validate the exact input on each restore. The pre-backup hook only gets
+  // counts, never the verified rows that will be written to the database.
+  const { data, counts, operation_logs_included, visible_counts } = verifyFullData(inputPath, { onProgress, convertTemplate });
+  beforeWrite?.(visible_counts);
+  const target = path.resolve(dbPath); if (!fs.existsSync(target)) throw new FullExcelError("FULL_EXCEL_TARGET_DB_NOT_FOUND", "目标数据库不存在，请先初始化数据库结构"); const db = new DatabaseSync(target);
   try {
     require('../domain/tuoguan').migrate(db, { settle: false });
     db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;");
@@ -565,17 +603,30 @@ function restoreFullData({ dbPath, inputPath, onProgress = () => {} }) {
       migrateStudentFeeMode(db);
       migrateCourseTypes(db, { backfill: false });
       for (const definition of [...SOURCE_TABLE_DEFINITIONS].sort((a, b) => b.restore_order - a.restore_order)) {
-        if (definition.source_table === "operation_logs" && !verified.operation_logs_included) continue;
+        if (definition.source_table === "operation_logs" && !operation_logs_included) continue;
         db.exec(`DELETE FROM ${definition.source_table}`);
       }
       let written = 0;
-      const total = Object.values(verified.data).reduce((sum, rows) => sum + rows.length, 0);
+      const total = Object.values(data).reduce((sum, rows) => sum + rows.length, 0);
       onProgress('write', 75, '正在写入数据');
       for (const definition of [...SOURCE_TABLE_DEFINITIONS].sort((a, b) => a.restore_order - b.restore_order)) {
-        if (definition.source_table === "operation_logs" && !verified.operation_logs_included) continue;
+        if (definition.source_table === "operation_logs" && !operation_logs_included) continue;
         const available = new Set(tableColumns(db, definition.source_table));
-        for (const row of verified.data[definition.source_table]) { if (definition.source_table === "lessons" && !row.student_fee_mode) row.student_fee_mode = "standard"; if (["lessons", "class_groups"].includes(definition.source_table) && !Object.hasOwn(row, "course_type")) row.course_type = defaultCourseType(row.grade, row.student_names || row.students_key); if (definition.source_table === "lessons" && !Object.hasOwn(row, "course_type_source")) row.course_type_source = row.course_type ? "legacy" : "auto"; const fields = Object.keys(row).filter((field) => available.has(field)); if (!fields.length) continue; db.prepare(`INSERT INTO ${definition.source_table}(${fields.join(",")}) VALUES (${fields.map(() => "?").join(",")})`).run(...fields.map((field) => row[field])); }
-        written += verified.data[definition.source_table].length;
+        let lastColumns, insert;
+        for (const row of data[definition.source_table]) {
+          if (definition.source_table === "lessons" && !row.student_fee_mode) row.student_fee_mode = "standard";
+          if (["lessons", "class_groups"].includes(definition.source_table) && !Object.hasOwn(row, "course_type")) row.course_type = defaultCourseType(row.grade, row.student_names || row.students_key);
+          if (definition.source_table === "lessons" && !Object.hasOwn(row, "course_type_source")) row.course_type_source = row.course_type ? "legacy" : "auto";
+          const fields = Object.keys(row).filter((field) => available.has(field));
+          if (!fields.length) continue;
+          const columns = fields.join(",");
+          if (lastColumns !== columns) {
+            insert = db.prepare(`INSERT INTO ${definition.source_table}(${columns}) VALUES (${fields.map(() => "?").join(",")})`);
+            lastColumns = columns;
+          }
+          insert.run(...fields.map((field) => row[field]));
+        }
+        written += data[definition.source_table].length;
         onProgress('write', 75 + Math.round(written / Math.max(1, total) * 15), '正在写入数据');
       }
       onProgress('integrity', 95, '正在进行一致性检查');
@@ -583,7 +634,7 @@ function restoreFullData({ dbPath, inputPath, onProgress = () => {} }) {
       const rechargeMigration = migrateRechargeDates(db);
       const custodyNormalization = require('../domain/tuoguan_normalization').apply(db, 'restore');
       const custodySettlement = require('../domain/tuoguan_settlement').settle(db, 'restore', {reason:'旧备份自动结算'});
-      if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok") throw new FullExcelError("FULL_EXCEL_INTEGRITY_FAILED", "恢复后数据库完整性检查失败"); if (db.prepare("PRAGMA foreign_key_check").all().length) throw new FullExcelError("FULL_EXCEL_FOREIGN_KEY_FAILED", "恢复后存在外键错误"); db.exec("COMMIT"); return { ok: true, counts: verified.counts, custody_settlement: custodySettlement, custody_normalization: custodyNormalization, recharge_migration: rechargeMigration, integrity_check: "ok", foreign_key_violation_count: 0 };
+      if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok") throw new FullExcelError("FULL_EXCEL_INTEGRITY_FAILED", "恢复后数据库完整性检查失败"); if (db.prepare("PRAGMA foreign_key_check").all().length) throw new FullExcelError("FULL_EXCEL_FOREIGN_KEY_FAILED", "恢复后存在外键错误"); db.exec("COMMIT"); return { ok: true, counts, custody_settlement: custodySettlement, custody_normalization: custodyNormalization, recharge_migration: rechargeMigration, integrity_check: "ok", foreign_key_violation_count: 0 };
     } catch (error) { try { db.exec("ROLLBACK"); } catch {} throw error; }
   } finally { db.close(); }
 }

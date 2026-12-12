@@ -1,5 +1,47 @@
 # 排课编辑与完整 Excel 性能验收
 
+## 2026-12-12 完整 Excel 生成、校验和导入
+
+专项验收完成于北京时间 2026-12-12 10:33。每轮采样及中位数见 [JSON 中的 real_snapshot_20261212](inline-excel-performance.json)。基线为 `a9ad0dab60c07ad4d7520f31a7baa03b143b0e19`，取自上次课型功能分支。Windows、Node 24.15.0、Ryzen 7 7735HS，固定同一份 11,485,184 字节 SQLite 在线备份，含 1,864 节课、10,386 条操作日志。只在隔离副本执行写入，未连接正式库或网盘。
+
+| 操作 | 含日志，优化前 → 后 | 倍数 / 减时 | 不含日志，优化前 → 后 | 倍数 / 减时 |
+| --- | ---: | ---: | ---: | ---: |
+| 完整生成 | 11.661 → 5.602 s | 2.08× / 52.0% | 7.143 → 3.924 s | 1.82× / 45.1% |
+| 其中结构校验 | 5.968 → 1.316 s | 4.54× / 78.0% | 3.723 → 0.757 s | 4.92× / 79.7% |
+| 独立完整验证 | 7.794 → 2.392 s | 3.26× / 69.3% | 5.151 → 1.527 s | 3.37× / 70.4% |
+| 完整恢复，含重新验证 | 10.089 → 3.595 s | 2.81× / 64.4% | 6.078 → 2.099 s | 2.90× / 65.5% |
+| 已有前置备份的覆盖导入 | 24.017 → 3.520 s | 6.82× / 85.3% | 15.281 → 2.104 s | 7.26× / 86.2% |
+| 生成 CPU 时间 | 12.453 → 6.234 s | 减少 49.9% | 8.047 → 4.250 s | 减少 47.2% |
+| 生成峰值 RSS | 602.5 → 499.7 MiB | 减少 17.1% | 432.6 → 410.3 MiB | 减少 5.2% |
+
+同机、同时间戳、同数据与相同 Deflate 6 选项，新旧实现和两种日志选项各取三个独立 Node 进程的中位数，穿插采样，剔除开发中间版本。生成计时从预检、完整性检查、读取、构建、压缩到对实际成品结构校验和原子落盘。峰值 RSS 取生成完成时的进程历史峰值，CPU 包含用户态和系统态。随后同一进程依次单独计时完整验证、恢复和覆盖导入，读取刚生成的文件，均有文件系统缓存。覆盖导入按后台事先备好快照的入口计时，未计入额外制作前置备份、网络上传或排队。各行有包含关系，不能相加。进程采样期间有其他开发负载，12 月 9 日的耗时仅作历史记录，不能跨日期估算本轮倍数。
+
+### 瓶颈和处理
+
+- 结构校验约占旧版生成时间的一半。现在直接从实际 ZIP 解压，复用共享字符串解析结果和工作表 XML。常见数字与共享字符串单元格按完整配对标签读取，严格检查共享字符串索引。只有整个 sheetData 的行、单元格都连续匹配才复用这段结构检查，外围 XML 和其他文件仍逐项检查。遇到内联、富文本、公式、额外节点或破损标签，沿用通用解析与 XML 栈。保留 UTF-16 长度、Unicode、控制字符、宏、外链、公式等检查。
+- 关系映射按表预先确定已表示字段和主键列。一次操作最多复用 4,096 项短标量摘要，逐字段仍需比对。工作表每 512 行增量计算 SHA-256，保留原协议括号、分隔符及稀疏行编码。恢复边验映射边分组，减少临时对象。按表复用最近一次相同列序的 INSERT。单独统计含日志旧文件恢复时 `DatabaseSync.prepare` 从 24,588 降到 204 次，其中 INSERT 从 24,425 降到 41 次，实际写入行数和事务范围不变。
+- 按 ZIP 成员延后生成工作表 XML，按块拼接行文本，复用列名和已验证的字符串索引。生成后的独立读取检查与构建阶段分开。含日志 `createWorkbook` 整体从 2.323 降至 2.244 秒，Deflate 单项从 1.137 到 1.199 秒，有小幅波动。新版 `zipStore` 时间已包含按需生成的 XML，不能再以 `createWorkbook - zipStore` 推算 XML 耗时。摘要与 XML 配对检查也有部分工作移出原函数，所以对外只使用完整阶段数据。
+- 原覆盖导入识别文件时解一次包，预检和恢复又各做一次完整验证。现在每次确认导入都重新打开输入文件、检查结构和恢复元数据、验证映射和业务数据。通过后先执行空库检查或前置备份与校验，再使用同一次验证的数据事务写入，省去中间 XLSX 和重复解析。预览和确认之间没有复用验证结果。模板仍经模板规则检查、转换和完整文件验证。独立恢复、覆盖导入都保留外键、事务、回滚与完整性检查。
+
+### 一致性、限制及复现
+
+同一选项的新旧成品逐字节一致，含日志 6,781,771 字节，不含日志 4,096,855 字节，覆盖 26 张可见表、4 张 veryHidden 表、全部 XML、单元格类型、金额样式与隐藏关系。两种选项均独立恢复并重新导出，46 张受管表按原协议计算的逐行逐字段摘要完全一致。另用只读 SQL 对照原始和恢复库，按原有设置白名单、日志隐私字段排除规则比较，不含日志时保留目标日志。两组均为 0 张差异表、完整性 ok、外键错误 0。旧文件直接恢复成功。未改变 v15、模板 v7、认证数据、收费、权限或日志默认值。
+
+开发中仅优化解析、仍对普通单元格再次扫 XML 的探索样本，独立 XML 栈约 577 ms。改用已经逐项匹配的连续区域后约 165 ms，最终三轮中位数 134 ms。未采用一表一个 Worker、降低压缩等级、削减字段、跳过成品校验或引入其他表格库。含日志的 Deflate 和实际成品结构校验合计已超过 2 秒，生成未达到 0.7–1 秒目标。大表仍会在内存中保留解压成员与行数组，正式低配容器的资源上限、Excel/WPS 人工打开及真实网盘链路未验收。
+
+涉及 `src/excel/xlsx_codec.js`、`full_backup.js`、`import_service.js`、`scripts/excel_backup/benchmark_generation.js` 和下列前两个专项测试文件。基准每个输出目录只用一次，基线加 `--reference`，新版省略，不含日志加 `--without-logs`。下列命令展示一次采样及完整回读，目录名可替换为新的空目录。
+
+```powershell
+$snapshot = '.tuoguan-local/system-perf/before-local.sqlite'
+node scripts/excel_backup/benchmark_generation.js --snapshot $snapshot --output .tuoguan-local/system-perf/excel/old1 --reference a9ad0dab60c07ad4d7520f31a7baa03b143b0e19 --measure-readback
+node scripts/excel_backup/benchmark_generation.js --snapshot $snapshot --output .tuoguan-local/system-perf/excel/final1 --measure-readback
+node scripts/excel_backup/benchmark_generation.js --snapshot $snapshot --output .tuoguan-local/system-perf/excel/roundtrip --restore
+node scripts/excel_backup/benchmark_generation.js --snapshot $snapshot --output .tuoguan-local/system-perf/excel/roundtripomit --restore --without-logs
+node --test --test-concurrency=1 --test-reporter=tap tests/export_generation_performance.test.js tests/excel_size_analysis.test.js tests/full_excel_restore.test.js tests/excel_import_template.test.js
+```
+
+102 项测试通过，0 失败、0 跳过。包括旧版内联工作簿、v4/v6 恢复、金额样式、长文本、认证恢复、预览后文件篡改、错误共享索引、XML 破损、公式和外部内容拒绝。所有真实副本和文件只留在本地忽略目录。
+
 ## 2026-12-09：真实隔离快照的完整 Excel 优化
 
 完成时间：北京时间 2026-12-09 13:28。原始聚合结果见 [JSON记录的 real_snapshot_20261209](inline-excel-performance.json)。历史合成数据报告保留在下文。

@@ -65,3 +65,17 @@ test("failed import leaves no normalized temporary workbook", () => { const brok
 test("template filename advertises v7", () => assert.match(TEMPLATE_FILENAME, /_v7\.xlsx$/));
 test("v3 template is rejected with a current-template message", () => { const old = mutate(filledTemplate(), (sheets) => { const row = sheets.find((sheet) => sheet.name === "导出说明").rows.find((item) => item[0] === "格式版本"); row[1] = 3; }); assert.throws(() => previewImport(old), (error) => error.code === "FULL_EXCEL_FORMAT_INVALID" && /当前模板/.test(error.message)); });
 test("template file type remains distinct from full backup", () => assert.equal(TEMPLATE_FILE_TYPE, "liming_full_data_template"));
+
+test("overwrite rechecks the actual full file after preview and rejects tampering before backup or writes", () => {
+  const inputPath = path.join(tempRoot, "changed-after-preview.xlsx"), preBackupDir = path.join(tempRoot, "unnecessary-prebackup");
+  const original = templateToFullBuffer(templatePath).buffer;
+  fs.writeFileSync(inputPath, original);
+  assert.equal(previewImport(inputPath).kind, "full_data");
+  fs.writeFileSync(inputPath, mutate(original, sheets => {
+    sheets.find(sheet => sheet.name === "所有学生费用明细").rows[1][10] = 999;
+  }));
+  const before = fs.readFileSync(targetPath);
+  assert.throws(() => importFullExcel({ dbPath: targetPath, inputPath, mode: "overwrite", preBackupDir }), { code: "FULL_EXCEL_SHEET_DIGEST_INVALID" });
+  assert.equal(fs.existsSync(preBackupDir), false);
+  assert.ok(before.equals(fs.readFileSync(targetPath)));
+});
