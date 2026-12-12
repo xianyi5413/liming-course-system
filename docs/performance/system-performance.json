@@ -1,0 +1,790 @@
+{
+  "base": "a9ad0dab60c07ad4d7520f31a7baa03b143b0e19",
+  "final": "724d3763c067c93dee66a8017d199cb0c0be766c",
+  "environment": {"os": "Windows", "node": "24.15.0", "cpu": "AMD Ryzen 7 7735HS", "logicalCpus": 16, "ramGiB": 27.7},
+  "snapshot": {"bytes": 11485184, "lessons": 1864, "logs": 10386, "months": 9, "studentsInLessons": 155},
+  "api": {
+    "10000": {
+      "lessons": {
+        "before": {"first": 30.48, "firstSQL": 8, "firstSQLms": 13.25, "n": 25, "ms": 17.48, "p95": 31.92, "bytes": 341287, "wire": 341287, "cpuMs": 14.36, "sql": 8, "sqlMs": 8.57, "peakMiB": 155.22},
+        "after": {"first": 33.96, "firstSQL": 8, "firstSQLms": 6.56, "n": 25, "ms": 16.55, "p95": 20.14, "bytes": 341287, "wire": 23912, "cpuMs": 15, "sql": 8, "sqlMs": 4.87, "peakMiB": 125.54},
+        "samplesMs": [
+          [22.35, 17.03, 17.48],
+          [18.38, 16.55, 14.76]
+        ],
+        "equal": true
+      },
+      "save": {
+        "before": {"first": 17.23, "firstSQL": 18, "firstSQLms": 8.41, "n": 5, "ms": 13.88, "p95": 15.67, "bytes": 891, "wire": 891, "cpuMs": 15.6, "sql": 18, "sqlMs": 10.31, "peakMiB": 155.22},
+        "after": {"first": 11.56, "firstSQL": 16, "firstSQLms": 3.24, "n": 5, "ms": 5.08, "p95": 6.81, "bytes": 891, "wire": 891, "cpuMs": 9.2, "sql": 16, "sqlMs": 2.31, "peakMiB": 125.54},
+        "samplesMs": [
+          [13.88, 12.17, 14.67],
+          [7.33, 5.08, 5.07]
+        ],
+        "equal": true
+      },
+      "insert": {
+        "before": {"first": 319.39, "firstSQL": 18, "firstSQLms": 46.55, "n": 5, "ms": 219.25, "p95": 259.01, "bytes": 641, "wire": 641, "cpuMs": 272, "sql": 27, "sqlMs": 40.03, "peakMiB": 224.97},
+        "after": {"first": 17.47, "firstSQL": 16, "firstSQLms": 10.78, "n": 5, "ms": 12.79, "p95": 14.24, "bytes": 641, "wire": 641, "cpuMs": 15.6, "sql": 16, "sqlMs": 8.73, "peakMiB": 125.54},
+        "samplesMs": [
+          [324.57, 202.5, 219.25],
+          [16.54, 12.79, 11.19]
+        ],
+        "equal": true
+      }
+    },
+    "50000": {
+      "lessons": {
+        "before": {"first": 54.77, "firstSQL": 8, "firstSQLms": 37.95, "n": 25, "ms": 43.97, "p95": 63.73, "bytes": 341287, "wire": 341287, "cpuMs": 39.96, "sql": 8, "sqlMs": 33.16, "peakMiB": 354.05},
+        "after": {"first": 33.95, "firstSQL": 8, "firstSQLms": 5.83, "n": 25, "ms": 16.83, "p95": 21.76, "bytes": 341287, "wire": 23912, "cpuMs": 14.96, "sql": 8, "sqlMs": 4.59, "peakMiB": 247.88},
+        "samplesMs": [
+          [45.28, 42.79, 43.97],
+          [19.39, 16.83, 15.09]
+        ],
+        "equal": true
+      },
+      "save": {
+        "before": {"first": 53, "firstSQL": 18, "firstSQLms": 43.02, "n": 5, "ms": 48, "p95": 53.15, "bytes": 891, "wire": 891, "cpuMs": 46.6, "sql": 18, "sqlMs": 44.54, "peakMiB": 354.05},
+        "after": {"first": 10.87, "firstSQL": 16, "firstSQLms": 2.55, "n": 5, "ms": 5.31, "p95": 6.37, "bytes": 891, "wire": 891, "cpuMs": 6.2, "sql": 16, "sqlMs": 2.59, "peakMiB": 250.57},
+        "samplesMs": [
+          [59.37, 46.23, 48],
+          [5.04, 5.45, 5.31]
+        ],
+        "equal": true
+      },
+      "insert": {
+        "before": {"first": 1296.79, "firstSQL": 18, "firstSQLms": 274.13, "n": 5, "ms": 1213.74, "p95": 1374.84, "bytes": 641, "wire": 641, "cpuMs": 1271.8, "sql": 27, "sqlMs": 215.66, "peakMiB": 585.32},
+        "after": {"first": 40.72, "firstSQL": 16, "firstSQLms": 31.92, "n": 5, "ms": 36.61, "p95": 42.84, "bytes": 641, "wire": 641, "cpuMs": 34.4, "sql": 16, "sqlMs": 30.23, "peakMiB": 257.11},
+        "samplesMs": [
+          [1373.34, 1194.53, 1213.74],
+          [38.28, 36.61, 33.5]
+        ],
+        "equal": true
+      }
+    },
+    "api": {
+      "lite": {
+        "before": {"first": 34.11, "firstSQL": 24, "firstSQLms": 12.9, "n": 5, "ms": 20.9, "p95": 25.82, "bytes": 27616, "wire": 27616, "cpuMs": 25, "sql": 24, "sqlMs": 10.14, "peakMiB": 87.73},
+        "after": {"first": 25.73, "firstSQL": 22, "firstSQLms": 11.78, "n": 5, "ms": 16.4, "p95": 18.75, "bytes": 27616, "wire": 27616, "cpuMs": 15.6, "sql": 22, "sqlMs": 8.37, "peakMiB": 83.67},
+        "samplesMs": [
+          [25.9, 20.9, 20.19],
+          [16.84, 16.39, 16.4]
+        ],
+        "equal": true
+      },
+      "dashboard": {
+        "before": {"first": 675.72, "firstSQL": 5906, "firstSQLms": 267.03, "n": 5, "ms": 80.41, "p95": 100.61, "bytes": 3509, "wire": 3509, "cpuMs": 78.2, "sql": 623, "sqlMs": 28.26, "peakMiB": 145.51},
+        "after": {"first": 323.68, "firstSQL": 82, "firstSQLms": 93.19, "n": 5, "ms": 20.28, "p95": 23.94, "bytes": 3509, "wire": 3509, "cpuMs": 25.2, "sql": 13, "sqlMs": 11.17, "peakMiB": 114.65},
+        "samplesMs": [
+          [92.9, 80.41, 56.42],
+          [20.28, 18.98, 21.78]
+        ],
+        "equal": true
+      },
+      "full": {
+        "before": {"first": 1502.54, "firstSQL": 7541, "firstSQLms": 897.52, "n": 5, "ms": 61.34, "p95": 79.2, "bytes": 2285723, "wire": 2285723, "cpuMs": 65.4, "sql": 7, "sqlMs": 0.5, "peakMiB": 188.78},
+        "after": {"first": 462.45, "firstSQL": 5106, "firstSQLms": 107.32, "n": 5, "ms": 56, "p95": 62.11, "bytes": 2285723, "wire": 175816, "cpuMs": 37.6, "sql": 7, "sqlMs": 0.43, "peakMiB": 180.14},
+        "samplesMs": [
+          [105.09, 58, 61.34],
+          [54.57, 56, 57.95]
+        ],
+        "equal": true
+      },
+      "finance": {
+        "before": {"first": 1148.15, "firstSQL": 24724, "firstSQLms": 598.71, "n": 5, "ms": 213.52, "p95": 255.59, "bytes": 9641, "wire": 9641, "cpuMs": 234.6, "sql": 6676, "sqlMs": 121.76, "peakMiB": 288.87},
+        "after": {"first": 385.4, "firstSQL": 138, "firstSQLms": 95.17, "n": 5, "ms": 4.89, "p95": 6.28, "bytes": 9641, "wire": 9641, "cpuMs": 6.2, "sql": 8, "sqlMs": 1.09, "peakMiB": 180.14},
+        "samplesMs": [
+          [251.54, 213.52, 198.46],
+          [4.89, 5.23, 4.69]
+        ],
+        "equal": true
+      },
+      "query": {
+        "before": {"first": 103.44, "firstSQL": 19, "firstSQLms": 6.23, "n": 5, "ms": 68.71, "p95": 81.29, "bytes": 29229, "wire": 29229, "cpuMs": 81.2, "sql": 10, "sqlMs": 2.58, "peakMiB": 288.87},
+        "after": {"first": 21.51, "firstSQL": 19, "firstSQLms": 3.47, "n": 5, "ms": 6.49, "p95": 6.99, "bytes": 29229, "wire": 29229, "cpuMs": 9.4, "sql": 10, "sqlMs": 1.1, "peakMiB": 180.14},
+        "samplesMs": [
+          [84.03, 64.9, 68.71],
+          [6.49, 6.69, 5.54]
+        ],
+        "equal": true
+      },
+      "pricing": {
+        "before": {"first": 21.13, "firstSQL": 17, "firstSQLms": 7.21, "n": 5, "ms": 21.32, "p95": 24.15, "bytes": 3974, "wire": 3974, "cpuMs": 21.8, "sql": 17, "sqlMs": 6.55, "peakMiB": 288.87},
+        "after": {"first": 14.46, "firstSQL": 16, "firstSQLms": 5.7, "n": 5, "ms": 12.69, "p95": 14.73, "bytes": 3974, "wire": 3974, "cpuMs": 21.8, "sql": 16, "sqlMs": 4.59, "peakMiB": 180.14},
+        "samplesMs": [
+          [26.48, 17.19, 21.32],
+          [16.29, 12.66, 12.69]
+        ],
+        "equal": true
+      },
+      "classes": {
+        "before": {"first": 95.8, "firstSQL": 362, "firstSQLms": 29.28, "n": 5, "ms": 79.99, "p95": 101.16, "bytes": 140955, "wire": 140955, "cpuMs": 100.2, "sql": 362, "sqlMs": 28.98, "peakMiB": 288.87},
+        "after": {"first": 72.37, "firstSQL": 362, "firstSQLms": 23.31, "n": 5, "ms": 62.26, "p95": 78.95, "bytes": 140955, "wire": 140955, "cpuMs": 68.8, "sql": 362, "sqlMs": 24.78, "peakMiB": 209.21},
+        "samplesMs": [
+          [117.18, 79.99, 73.57],
+          [71.55, 62.26, 56.73]
+        ],
+        "equal": true
+      },
+      "teachers": {
+        "before": {"first": 3.24, "firstSQL": 8, "firstSQLms": 1.43, "n": 5, "ms": 3.2, "p95": 3.82, "bytes": 4745, "wire": 4745, "cpuMs": 3, "sql": 8, "sqlMs": 1.33, "peakMiB": 288.87},
+        "after": {"first": 3.88, "firstSQL": 8, "firstSQLms": 1.54, "n": 5, "ms": 2.75, "p95": 3.67, "bytes": 4745, "wire": 4745, "cpuMs": 0, "sql": 8, "sqlMs": 1.25, "peakMiB": 209.21},
+        "samplesMs": [
+          [3.87, 3.2, 2.96],
+          [2.75, 3.56, 2.41]
+        ],
+        "equal": true
+      },
+      "students": {
+        "before": {"first": 647.03, "firstSQL": 167, "firstSQLms": 520.8, "n": 5, "ms": 898.4, "p95": 907.38, "bytes": 45620, "wire": 45620, "cpuMs": 753.2, "sql": 167, "sqlMs": 634.44, "peakMiB": 311.45},
+        "after": {"first": 45.07, "firstSQL": 10, "firstSQLms": 4.22, "n": 5, "ms": 37.4, "p95": 43.92, "bytes": 45620, "wire": 45620, "cpuMs": 43.8, "sql": 10, "sqlMs": 4.58, "peakMiB": 231.18},
+        "samplesMs": [
+          [906.47, 689.24, 898.4],
+          [37.4, 39.59, 36.61]
+        ],
+        "equal": true
+      },
+      "salaryRules": {
+        "before": {"first": 9.64, "firstSQL": 8, "firstSQLms": 2.32, "n": 5, "ms": 8.96, "p95": 9.12, "bytes": 124282, "wire": 124282, "cpuMs": 6.2, "sql": 8, "sqlMs": 2.24, "peakMiB": 312.51},
+        "after": {"first": 8.59, "firstSQL": 8, "firstSQLms": 2.61, "n": 5, "ms": 6.08, "p95": 8.6, "bytes": 124282, "wire": 124282, "cpuMs": 6.2, "sql": 8, "sqlMs": 1.79, "peakMiB": 234.16},
+        "samplesMs": [
+          [9.57, 8.96, 6.09],
+          [5.73, 8.24, 6.08]
+        ],
+        "equal": true
+      },
+      "recharges": {
+        "before": {"first": 3.89, "firstSQL": 8, "firstSQLms": 0.84, "n": 5, "ms": 3.43, "p95": 3.92, "bytes": 22879, "wire": 22879, "cpuMs": 3.2, "sql": 8, "sqlMs": 1.04, "peakMiB": 312.56},
+        "after": {"first": 4.28, "firstSQL": 8, "firstSQLms": 1.2, "n": 5, "ms": 2.76, "p95": 3.68, "bytes": 22879, "wire": 22879, "cpuMs": 0, "sql": 8, "sqlMs": 0.97, "peakMiB": 234.18},
+        "samplesMs": [
+          [4.36, 3.43, 2.43],
+          [2.81, 2.76, 2.6]
+        ],
+        "equal": true
+      },
+      "logs": {
+        "before": {"first": 8.64, "firstSQL": 10, "firstSQLms": 4.09, "n": 5, "ms": 4.73, "p95": 5.73, "bytes": 13738, "wire": 13738, "cpuMs": 3.2, "sql": 10, "sqlMs": 2.35, "peakMiB": 312.61},
+        "after": {"first": 6.42, "firstSQL": 10, "firstSQLms": 2.99, "n": 5, "ms": 4.48, "p95": 5.14, "bytes": 13737, "wire": 13737, "cpuMs": 3.2, "sql": 10, "sqlMs": 2.15, "peakMiB": 234.85},
+        "samplesMs": [
+          [4.73, 5.27, 4.01],
+          [3.63, 4.48, 4.58]
+        ],
+        "equal": true
+      },
+      "tgStatement": {
+        "before": {"first": 13.19, "firstSQL": 12, "firstSQLms": 1.61, "n": 5, "ms": 4.49, "p95": 4.72, "bytes": 3070, "wire": 3070, "cpuMs": 6.2, "sql": 12, "sqlMs": 1.11, "peakMiB": 312.84},
+        "after": {"first": 10.42, "firstSQL": 12, "firstSQLms": 1.09, "n": 5, "ms": 3.17, "p95": 3.39, "bytes": 3070, "wire": 3070, "cpuMs": 3.2, "sql": 12, "sqlMs": 0.86, "peakMiB": 235.79},
+        "samplesMs": [
+          [4.93, 4.49, 2.79],
+          [3.17, 3.97, 2.93]
+        ],
+        "equal": true
+      },
+      "tgAttendance": {
+        "before": {"first": 15.66, "firstSQL": 12, "firstSQLms": 3.04, "n": 5, "ms": 10.77, "p95": 11.68, "bytes": 105921, "wire": 105921, "cpuMs": 9.4, "sql": 12, "sqlMs": 3.25, "peakMiB": 315.45},
+        "after": {"first": 15.07, "firstSQL": 12, "firstSQLms": 3.77, "n": 5, "ms": 10.09, "p95": 10.8, "bytes": 105921, "wire": 105921, "cpuMs": 9.2, "sql": 12, "sqlMs": 3.06, "peakMiB": 238.66},
+        "samplesMs": [
+          [10.77, 10.88, 8.64],
+          [10.12, 10.09, 9.01]
+        ],
+        "equal": true
+      },
+      "tgStudents": {
+        "before": {"first": 8.03, "firstSQL": 12, "firstSQLms": 2.61, "n": 5, "ms": 9.34, "p95": 12.27, "bytes": 111611, "wire": 111611, "cpuMs": 9.4, "sql": 12, "sqlMs": 3.39, "peakMiB": 317.88},
+        "after": {"first": 8.45, "firstSQL": 12, "firstSQLms": 2.35, "n": 5, "ms": 8.09, "p95": 9.44, "bytes": 111611, "wire": 111611, "cpuMs": 9.4, "sql": 12, "sqlMs": 2.93, "peakMiB": 241.88},
+        "samplesMs": [
+          [11.12, 9.34, 7.3],
+          [7.89, 10.13, 8.09]
+        ],
+        "equal": true
+      },
+      "tgLedger": {
+        "before": {"first": 4.57, "firstSQL": 10, "firstSQLms": 1.45, "n": 5, "ms": 3.09, "p95": 3.42, "bytes": 17866, "wire": 17866, "cpuMs": 3.2, "sql": 10, "sqlMs": 1.05, "peakMiB": 317.92},
+        "after": {"first": 4.51, "firstSQL": 10, "firstSQLms": 1.51, "n": 5, "ms": 2.93, "p95": 3.37, "bytes": 17866, "wire": 17866, "cpuMs": 3.2, "sql": 10, "sqlMs": 0.98, "peakMiB": 241.9},
+        "samplesMs": [
+          [3.09, 3.59, 2.7],
+          [2.35, 3.03, 2.93]
+        ],
+        "equal": true
+      },
+      "tgSummary": {
+        "before": {"first": 25.18, "firstSQL": 16, "firstSQLms": 6.86, "n": 5, "ms": 19.88, "p95": 26.17, "bytes": 158999, "wire": 158999, "cpuMs": 25, "sql": 16, "sqlMs": 6.13, "peakMiB": 321.94},
+        "after": {"first": 22.63, "firstSQL": 16, "firstSQLms": 5.98, "n": 5, "ms": 18.94, "p95": 21.46, "bytes": 158999, "wire": 158999, "cpuMs": 18.6, "sql": 16, "sqlMs": 6.31, "peakMiB": 247.29},
+        "samplesMs": [
+          [19.88, 26.64, 19.59],
+          [18.94, 20.06, 18.39]
+        ],
+        "equal": true
+      },
+      "tgSettings": {
+        "before": {"first": 2.74, "firstSQL": 8, "firstSQLms": 0.61, "n": 5, "ms": 2.17, "p95": 2.53, "bytes": 1622, "wire": 1622, "cpuMs": 0, "sql": 8, "sqlMs": 0.59, "peakMiB": 321.94},
+        "after": {"first": 2.84, "firstSQL": 8, "firstSQLms": 0.65, "n": 5, "ms": 1.81, "p95": 2.94, "bytes": 1622, "wire": 1622, "cpuMs": 0, "sql": 8, "sqlMs": 0.48, "peakMiB": 247.29},
+        "samplesMs": [
+          [1.69, 2.41, 2.17],
+          [1.81, 2.49, 1.31]
+        ],
+        "equal": true
+      },
+      "script": {
+        "before": {"first": 10.2, "firstSQL": 0, "firstSQLms": 0, "n": 5, "ms": 9.99, "p95": 11.83, "bytes": 980072, "wire": 980072, "cpuMs": 3, "sql": 0, "sqlMs": 0, "peakMiB": 321.94},
+        "after": {"first": 38.04, "firstSQL": 0, "firstSQLms": 0, "n": 5, "ms": 11.42, "p95": 16.09, "bytes": 981287, "wire": 225186, "cpuMs": 0, "sql": 0, "sqlMs": 0, "peakMiB": 247.29},
+        "samplesMs": [
+          [9.99, 11.85, 8.32],
+          [11.42, 14, 11.37]
+        ],
+        "equal": null
+      },
+      "styles": {
+        "before": {"first": 5.48, "firstSQL": 0, "firstSQLms": 0, "n": 5, "ms": 6.39, "p95": 6.64, "bytes": 356891, "wire": 356891, "cpuMs": 3, "sql": 0, "sqlMs": 0, "peakMiB": 321.94},
+        "after": {"first": 15.57, "firstSQL": 0, "firstSQLms": 0, "n": 5, "ms": 5.83, "p95": 6.21, "bytes": 356891, "wire": 61533, "cpuMs": 0, "sql": 0, "sqlMs": 0, "peakMiB": 247.29},
+        "samplesMs": [
+          [6.39, 8.18, 5.02],
+          [5.07, 5.83, 5.92]
+        ],
+        "equal": true
+      },
+      "lessons": {
+        "before": {"first": 33.86, "firstSQL": 8, "firstSQLms": 6.72, "n": 25, "ms": 15.88, "p95": 30.58, "bytes": 341287, "wire": 341287, "cpuMs": 10.6, "sql": 8, "sqlMs": 5.64, "peakMiB": 351.82},
+        "after": {"first": 15.46, "firstSQL": 8, "firstSQLms": 4.19, "n": 25, "ms": 15.5, "p95": 18.37, "bytes": 341287, "wire": 23912, "cpuMs": 13.12, "sql": 8, "sqlMs": 4.73, "peakMiB": 247.29},
+        "samplesMs": [
+          [15.88, 18.72, 11.19],
+          [15.5, 15.51, 15.26]
+        ],
+        "equal": true
+      },
+      "save": {
+        "before": {"first": 12.24, "firstSQL": 18, "firstSQLms": 3.52, "n": 5, "ms": 6.71, "p95": 7.09, "bytes": 891, "wire": 891, "cpuMs": 3.2, "sql": 18, "sqlMs": 3.08, "peakMiB": 351.9},
+        "after": {"first": 13.41, "firstSQL": 16, "firstSQLms": 3.28, "n": 5, "ms": 6.1, "p95": 6.4, "bytes": 891, "wire": 891, "cpuMs": 6.4, "sql": 16, "sqlMs": 3.13, "peakMiB": 247.29},
+        "samplesMs": [
+          [6.71, 6.95, 4.53],
+          [6.36, 6.1, 5.01]
+        ],
+        "equal": true
+      },
+      "insert": {
+        "before": {"first": 62.09, "firstSQL": 18, "firstSQLms": 9.15, "n": 5, "ms": 52.61, "p95": 62.58, "bytes": 640, "wire": 640, "cpuMs": 62.6, "sql": 27, "sqlMs": 9.14, "peakMiB": 354.2},
+        "after": {"first": 6.97, "firstSQL": 16, "firstSQLms": 2.85, "n": 5, "ms": 6.32, "p95": 7.25, "bytes": 640, "wire": 640, "cpuMs": 6, "sql": 16, "sqlMs": 2.9, "peakMiB": 247.29},
+        "samplesMs": [
+          [52.61, 61.39, 40.68],
+          [7.18, 6.32, 6.07]
+        ],
+        "equal": null
+      }
+    }
+  },
+  "backup": {
+    "before": [
+      {"ms": 20409.01, "total": 21083.52, "n": 39, "errors": 1, "median": 19713.97, "p95": 20332.06, "sql": 681, "sqlMs": 721.83, "cpuMs": 21390, "lagMax": 20417.87, "peakMiB": 625.04},
+      {"ms": 15832.45, "total": 16352.86, "n": 39, "errors": 1, "median": 15054.24, "p95": 15732.31, "sql": 681, "sqlMs": 560.02, "cpuMs": 18375, "lagMax": 15837.69, "peakMiB": 623.93},
+      {"ms": 16591.2, "total": 17037.59, "n": 39, "errors": 1, "median": 15749.66, "p95": 16482.69, "sql": 681, "sqlMs": 511.88, "cpuMs": 19453, "lagMax": 16592.67, "peakMiB": 624.65}
+    ],
+    "after": [
+      {"ms": 7186.81, "total": 7223.09, "n": 40, "errors": 0, "median": 16.94, "p95": 21.19, "sql": 363, "sqlMs": 212.19, "cpuMs": 641, "lagMax": 38.67, "peakMiB": 122.46},
+      {"ms": 6931.52, "total": 6966.53, "n": 40, "errors": 0, "median": 16.96, "p95": 20.82, "sql": 363, "sqlMs": 207.56, "cpuMs": 672, "lagMax": 32.23, "peakMiB": 123.36},
+      {"ms": 7636.64, "total": 7676.44, "n": 40, "errors": 0, "median": 17.14, "p95": 20.7, "sql": 363, "sqlMs": 228.08, "cpuMs": 688, "lagMax": 33.88, "peakMiB": 121.42}
+    ]
+  },
+  "calculation": {
+    "fee": {
+      "before": {
+        "cold": {"ms": 246.318, "cpu": 266, "queries": 3072, "clones": 1, "cloneTime": 19.782},
+        "warm": {"ms": 13.468, "cpu": 15, "queries": 0, "clones": 1, "cloneTime": 13.387}
+      },
+      "after": {
+        "cold": {"ms": 34.214, "cpu": 62, "queries": 5, "clones": 0, "cloneTime": 0},
+        "warm": {"ms": 0.297, "cpu": 0, "queries": 0, "clones": 0, "cloneTime": 0}
+      },
+      "equal": true
+    },
+    "summary": {
+      "before": {
+        "cold": {"ms": 448.934, "cpu": 500, "queries": 5283, "clones": 12, "cloneTime": 28.394},
+        "warm": {"ms": 13.809, "cpu": 16, "queries": 0, "clones": 2, "cloneTime": 13.771}
+      },
+      "after": {
+        "cold": {"ms": 196.945, "cpu": 250, "queries": 69, "clones": 6, "cloneTime": 6.238},
+        "warm": {"ms": 1.102, "cpu": 0, "queries": 0, "clones": 1, "cloneTime": 0.88}
+      },
+      "equal": true
+    },
+    "toDate": {
+      "before": {
+        "cold": {"ms": 632.907, "cpu": 703, "queries": 6896, "clones": 35, "cloneTime": 77.678},
+        "warm": {"ms": 0.641, "cpu": 0, "queries": 0, "clones": 1, "cloneTime": 0.626}
+      },
+      "after": {
+        "cold": {"ms": 295.614, "cpu": 266, "queries": 116, "clones": 18, "cloneTime": 22.146},
+        "warm": {"ms": 0.489, "cpu": 0, "queries": 0, "clones": 1, "cloneTime": 0.476}
+      },
+      "equal": true
+    },
+    "statement": {
+      "before": {
+        "cold": {"ms": 942.266, "cpu": 1016, "queries": 6965, "clones": 91, "cloneTime": 231.659},
+        "warm": {"ms": 99.29, "cpu": 94, "queries": 11, "clones": 39, "cloneTime": 86.015}
+      },
+      "after": {
+        "cold": {"ms": 290.673, "cpu": 344, "queries": 132, "clones": 17, "cloneTime": 10.306},
+        "warm": {"ms": 6.44, "cpu": 0, "queries": 9, "clones": 9, "cloneTime": 1.013}
+      },
+      "equal": true
+    },
+    "salary": {
+      "before": {
+        "cold": {"ms": 87.818, "cpu": 94, "queries": 2442, "clones": 1, "cloneTime": 0.384},
+        "warm": {"ms": 0.308, "cpu": 0, "queries": 0, "clones": 1, "cloneTime": 0.303}
+      },
+      "after": {
+        "cold": {"ms": 22.97, "cpu": 31, "queries": 8, "clones": 1, "cloneTime": 0.27},
+        "warm": {"ms": 0.203, "cpu": 0, "queries": 0, "clones": 1, "cloneTime": 0.197}
+      },
+      "equal": true
+    },
+    "finance": {
+      "before": {
+        "cold": {"ms": 1248.12, "cpu": 1391, "queries": 26600, "clones": 49, "cloneTime": 131.408},
+        "warm": {"ms": 192.475, "cpu": 203, "queries": 7464, "clones": 8, "cloneTime": 63.268}
+      },
+      "after": {
+        "cold": {"ms": 443.825, "cpu": 595, "queries": 198, "clones": 32, "cloneTime": 25.89},
+        "warm": {"ms": 2.729, "cpu": 0, "queries": 1, "clones": 8, "cloneTime": 1.353}
+      },
+      "equal": true
+    },
+    "pricing": {
+      "before": {
+        "cold": {"ms": 252.962, "cpu": 266, "queries": 8, "clones": 0, "cloneTime": 0},
+        "warm": {"ms": 257.446, "cpu": 312, "queries": 8, "clones": 0, "cloneTime": 0}
+      },
+      "after": {
+        "cold": {"ms": 144.592, "cpu": 203, "queries": 7, "clones": 0, "cloneTime": 0},
+        "warm": {"ms": 134.132, "cpu": 141, "queries": 7, "clones": 0, "cloneTime": 0}
+      },
+      "equal": true
+    },
+    "bootstrap": {
+      "before": {
+        "cold": {"ms": 1634.37, "cpu": 1671, "queries": 12810, "clones": 31, "cloneTime": 102.99},
+        "warm": {"ms": 26.838, "cpu": 31, "queries": 0, "clones": 1, "cloneTime": 26.801}
+      },
+      "after": {
+        "cold": {"ms": 487.914, "cpu": 547, "queries": 244, "clones": 17, "cloneTime": 44.912},
+        "warm": {"ms": 0.039, "cpu": 0, "queries": 0, "clones": 0, "cloneTime": 0}
+      },
+      "equal": true
+    }
+  },
+  "edge": {
+    "before": {"app_version": "20261209-course-type-history", "git_commit": "a9ad0dab60c07ad4d7520f31a7baa03b143b0e19", "source_dirty": false},
+    "after": {"app_version": "20261212-system-performance", "git_commit": "724d3763c067c93dee66a8017d199cb0c0be766c", "source_dirty": false},
+    "browser": "Edg/158.0.4370.61",
+    "viewport": "1440×900 @1",
+    "repetitions": 3,
+    "renderFrames": 2,
+    "data": {"teachers": 32, "students": 256, "lessons": 1952, "preloadedLogs": 10000, "custodyStudents": 32, "recharges": 256},
+    "totals": {
+      "before": {"ms": 28443.6, "requests": 44, "apiBytes": 11390130, "resourceBytes": 13727105, "longTasks": 27, "TaskDurationMs": 14874.73, "LayoutDurationMs": 3989.38, "ScriptDurationMs": 1921.41},
+      "after": {"ms": 14688.1, "requests": 42, "apiBytes": 1218873, "resourceBytes": 2207208, "longTasks": 25, "TaskDurationMs": 11698.14, "LayoutDurationMs": 3527.98, "ScriptDurationMs": 759.94}
+    },
+    "samples": [
+      {
+        "name": "dashboard",
+        "before": {"ms": 2103.9, "requests": 4, "apiBytes": 72021, "resourceBytes": 2408996, "nodes": 1028, "rows": 0, "longTasks": 1, "longest": 325, "ScriptDurationMs": 105.65, "LayoutDurationMs": 328.61, "LayoutCount": 2, "TaskDurationMs": 589.65},
+        "after": {"ms": 1020.6, "requests": 4, "apiBytes": 72020, "resourceBytes": 1060355, "nodes": 1028, "rows": 0, "longTasks": 1, "longest": 322, "ScriptDurationMs": 101.02, "LayoutDurationMs": 330.47, "LayoutCount": 2, "TaskDurationMs": 563.69},
+        "speedup": 2.06,
+        "savedPct": 51.49,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "lessons",
+        "before": {"ms": 3988.7, "requests": 4, "apiBytes": 1369520, "resourceBytes": 1369520, "nodes": 5432, "rows": 100, "longTasks": 2, "longest": 448, "ScriptDurationMs": 2.73, "LayoutDurationMs": 140.74, "LayoutCount": 1, "TaskDurationMs": 533.72},
+        "after": {"ms": 859.9, "requests": 4, "apiBytes": 101545, "resourceBytes": 101545, "nodes": 5432, "rows": 100, "longTasks": 2, "longest": 380, "ScriptDurationMs": 1.09, "LayoutDurationMs": 141.33, "LayoutCount": 1, "TaskDurationMs": 451.72},
+        "speedup": 4.64,
+        "savedPct": 78.44,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "filter",
+        "before": {"ms": 349.3, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 5338, "rows": 100, "longTasks": 1, "longest": 57, "ScriptDurationMs": 169.57, "LayoutDurationMs": 56.5, "LayoutCount": 2, "TaskDurationMs": 353.47},
+        "after": {"ms": 266.1, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 5338, "rows": 100, "longTasks": 1, "longest": 56, "ScriptDurationMs": 91.15, "LayoutDurationMs": 55.9, "LayoutCount": 2, "TaskDurationMs": 279.02},
+        "speedup": 1.31,
+        "savedPct": 23.82,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "search",
+        "before": {"ms": 404.4, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 4778, "rows": 100, "longTasks": 1, "longest": 58, "ScriptDurationMs": 242.71, "LayoutDurationMs": 44.77, "LayoutCount": 2, "TaskDurationMs": 446.1},
+        "after": {"ms": 278.8, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 4778, "rows": 100, "longTasks": 1, "longest": 219, "ScriptDurationMs": 122.59, "LayoutDurationMs": 42.03, "LayoutCount": 2, "TaskDurationMs": 290.29},
+        "speedup": 1.45,
+        "savedPct": 31.06,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "scheduleMode",
+        "before": {"ms": 1214.7, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 110678, "rows": 200, "longTasks": 1, "longest": 119, "ScriptDurationMs": 968.01, "LayoutDurationMs": 60.89, "LayoutCount": 1, "TaskDurationMs": 1253.85},
+        "after": {"ms": 265.5, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 7078, "rows": 200, "longTasks": 2, "longest": 165, "ScriptDurationMs": 65.18, "LayoutDurationMs": 51.16, "LayoutCount": 1, "TaskDurationMs": 267.02},
+        "speedup": 4.58,
+        "savedPct": 78.14,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": false
+      },
+      {
+        "name": "studentPicker",
+        "before": {"ms": 122.6, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 109627, "rows": 200, "longTasks": 0, "longest": 0, "ScriptDurationMs": 21.66, "LayoutDurationMs": 79.29, "LayoutCount": 2, "TaskDurationMs": 150.53},
+        "after": {"ms": 97.3, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 7063, "rows": 200, "longTasks": 1, "longest": 88, "ScriptDurationMs": 8.03, "LayoutDurationMs": 67.88, "LayoutCount": 2, "TaskDurationMs": 98.52},
+        "speedup": 1.26,
+        "savedPct": 20.64,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": false
+      },
+      {
+        "name": "cellSave",
+        "before": {"ms": 55, "requests": 1, "apiBytes": 1040, "resourceBytes": 1040, "nodes": 110678, "rows": 200, "longTasks": 0, "longest": 0, "ScriptDurationMs": 2.15, "LayoutDurationMs": 5.76, "LayoutCount": 1, "TaskDurationMs": 24.87},
+        "after": {"ms": 52.5, "requests": 1, "apiBytes": 1040, "resourceBytes": 1040, "nodes": 7078, "rows": 200, "longTasks": 0, "longest": 0, "ScriptDurationMs": 2.13, "LayoutDurationMs": 5.59, "LayoutCount": 1, "TaskDurationMs": 20.81},
+        "speedup": 1.05,
+        "savedPct": 4.55,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": false
+      },
+      {
+        "name": "weekMatrix",
+        "before": {"ms": 1470.8, "requests": 3, "apiBytes": 156542, "resourceBytes": 156542, "nodes": 2975, "rows": 1, "longTasks": 1, "longest": 151, "ScriptDurationMs": 2.08, "LayoutDurationMs": 60.85, "LayoutCount": 1, "TaskDurationMs": 209.11},
+        "after": {"ms": 163.5, "requests": 1, "apiBytes": 150968, "resourceBytes": 150968, "nodes": 2975, "rows": 1, "longTasks": 1, "longest": 123, "ScriptDurationMs": 1.08, "LayoutDurationMs": 56.93, "LayoutCount": 1, "TaskDurationMs": 153.8},
+        "speedup": 9,
+        "savedPct": 88.88,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "summary",
+        "before": {"ms": 3193.8, "requests": 1, "apiBytes": 3581555, "resourceBytes": 3581555, "nodes": 7538, "rows": 256, "longTasks": 1, "longest": 347, "ScriptDurationMs": 1.35, "LayoutDurationMs": 123.03, "LayoutCount": 1, "TaskDurationMs": 448.83},
+        "after": {"ms": 909.9, "requests": 1, "apiBytes": 144793, "resourceBytes": 144793, "nodes": 7538, "rows": 256, "longTasks": 1, "longest": 234, "ScriptDurationMs": 1.31, "LayoutDurationMs": 119.41, "LayoutCount": 1, "TaskDurationMs": 314.99},
+        "speedup": 3.51,
+        "savedPct": 71.51,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "monthSwitch",
+        "before": {"ms": 2259.2, "requests": 2, "apiBytes": 3404515, "resourceBytes": 3404515, "nodes": 7190, "rows": 244, "longTasks": 1, "longest": 281, "ScriptDurationMs": 2.36, "LayoutDurationMs": 75.83, "LayoutCount": 2, "TaskDurationMs": 370.09},
+        "after": {"ms": 622.1, "requests": 1, "apiBytes": 134727, "resourceBytes": 134727, "nodes": 7190, "rows": 244, "longTasks": 1, "longest": 183, "ScriptDurationMs": 2.45, "LayoutDurationMs": 68.07, "LayoutCount": 2, "TaskDurationMs": 264.47},
+        "speedup": 3.63,
+        "savedPct": 72.46,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "teacherSalary",
+        "before": {"ms": 107.7, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 486, "rows": 33, "longTasks": 0, "longest": 0, "ScriptDurationMs": 10.55, "LayoutDurationMs": 25.11, "LayoutCount": 2, "TaskDurationMs": 116.25},
+        "after": {"ms": 84.6, "requests": 1, "apiBytes": 5127, "resourceBytes": 5127, "nodes": 486, "rows": 33, "longTasks": 0, "longest": 0, "ScriptDurationMs": 7.48, "LayoutDurationMs": 17.07, "LayoutCount": 2, "TaskDurationMs": 78.74},
+        "speedup": 1.27,
+        "savedPct": 21.45,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "studentQuery",
+        "before": {"ms": 373.3, "requests": 2, "apiBytes": 19372, "resourceBytes": 19372, "nodes": 964, "rows": 4, "longTasks": 1, "longest": 61, "ScriptDurationMs": 7.72, "LayoutDurationMs": 23.28, "LayoutCount": 2, "TaskDurationMs": 127.08},
+        "after": {"ms": 113.9, "requests": 2, "apiBytes": 19372, "resourceBytes": 19372, "nodes": 964, "rows": 4, "longTasks": 1, "longest": 52, "ScriptDurationMs": 7.32, "LayoutDurationMs": 21.52, "LayoutCount": 2, "TaskDurationMs": 78.83},
+        "speedup": 3.28,
+        "savedPct": 69.49,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "finance",
+        "before": {"ms": 1459.2, "requests": 1, "apiBytes": 33322, "resourceBytes": 33322, "nodes": 1582, "rows": 288, "longTasks": 1, "longest": 175, "ScriptDurationMs": 0.87, "LayoutDurationMs": 113.06, "LayoutCount": 1, "TaskDurationMs": 193.52},
+        "after": {"ms": 325.8, "requests": 1, "apiBytes": 33322, "resourceBytes": 33322, "nodes": 1582, "rows": 288, "longTasks": 1, "longest": 134, "ScriptDurationMs": 0.6, "LayoutDurationMs": 94.74, "LayoutCount": 1, "TaskDurationMs": 171.18},
+        "speedup": 4.48,
+        "savedPct": 77.67,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgAttendance",
+        "before": {"ms": 322.7, "requests": 1, "apiBytes": 16423, "resourceBytes": 16423, "nodes": 3123, "rows": 32, "longTasks": 2, "longest": 192, "ScriptDurationMs": 20.43, "LayoutDurationMs": 49.97, "LayoutCount": 3, "TaskDurationMs": 313.2},
+        "after": {"ms": 288.6, "requests": 1, "apiBytes": 16423, "resourceBytes": 16423, "nodes": 3123, "rows": 32, "longTasks": 2, "longest": 151, "ScriptDurationMs": 17.86, "LayoutDurationMs": 55.11, "LayoutCount": 3, "TaskDurationMs": 280.43},
+        "speedup": 1.12,
+        "savedPct": 10.57,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgSummary",
+        "before": {"ms": 127.2, "requests": 1, "apiBytes": 52240, "resourceBytes": 52240, "nodes": 865, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 6.04, "LayoutDurationMs": 25.38, "LayoutCount": 3, "TaskDurationMs": 108.36},
+        "after": {"ms": 79.7, "requests": 1, "apiBytes": 52240, "resourceBytes": 52240, "nodes": 865, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 4.89, "LayoutDurationMs": 17.06, "LayoutCount": 3, "TaskDurationMs": 70.34},
+        "speedup": 1.6,
+        "savedPct": 37.34,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgDetail",
+        "before": {"ms": 77.4, "requests": 1, "apiBytes": 1041, "resourceBytes": 1041, "nodes": 865, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 8.93, "LayoutDurationMs": 18.35, "LayoutCount": 6, "TaskDurationMs": 48.24},
+        "after": {"ms": 76.2, "requests": 1, "apiBytes": 1041, "resourceBytes": 1041, "nodes": 865, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 7.17, "LayoutDurationMs": 15.29, "LayoutCount": 6, "TaskDurationMs": 37},
+        "speedup": 1.02,
+        "savedPct": 1.55,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgCopy",
+        "before": {"ms": 119.6, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 865, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 2.36, "LayoutDurationMs": 0.64, "LayoutCount": 2, "TaskDurationMs": 73.73},
+        "after": {"ms": 105.2, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 865, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 2.08, "LayoutDurationMs": 0.52, "LayoutCount": 2, "TaskDurationMs": 60.5},
+        "speedup": 1.14,
+        "savedPct": 12.04,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "operationLogs",
+        "before": {"ms": 65.1, "requests": 1, "apiBytes": 5515, "resourceBytes": 5515, "nodes": 154, "rows": 10, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.86, "LayoutDurationMs": 23.55, "LayoutCount": 2, "TaskDurationMs": 48.52},
+        "after": {"ms": 63.2, "requests": 1, "apiBytes": 5513, "resourceBytes": 5513, "nodes": 154, "rows": 10, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.55, "LayoutDurationMs": 20.71, "LayoutCount": 2, "TaskDurationMs": 42.87},
+        "speedup": 1.03,
+        "savedPct": 2.92,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "courseNotice",
+        "before": {"ms": 2104.9, "requests": 1, "apiBytes": 1192097, "resourceBytes": 1192097, "nodes": 39038, "rows": 1342, "longTasks": 2, "longest": 1672, "ScriptDurationMs": 6.16, "LayoutDurationMs": 932.91, "LayoutCount": 3, "TaskDurationMs": 1925.93},
+        "after": {"ms": 2053.6, "requests": 1, "apiBytes": 53733, "resourceBytes": 53733, "nodes": 39038, "rows": 1342, "longTasks": 2, "longest": 1582, "ScriptDurationMs": 4.41, "LayoutDurationMs": 910.06, "LayoutCount": 3, "TaskDurationMs": 1930.92},
+        "speedup": 1.02,
+        "savedPct": 2.44,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "teacherCourseNotice",
+        "before": {"ms": 513.2, "requests": 1, "apiBytes": 174827, "resourceBytes": 174827, "nodes": 6941, "rows": 224, "longTasks": 2, "longest": 243, "ScriptDurationMs": 6.64, "LayoutDurationMs": 113.26, "LayoutCount": 3, "TaskDurationMs": 401.43},
+        "after": {"ms": 426.2, "requests": 1, "apiBytes": 174827, "resourceBytes": 174827, "nodes": 6941, "rows": 224, "longTasks": 1, "longest": 198, "ScriptDurationMs": 6.04, "LayoutDurationMs": 86.39, "LayoutCount": 3, "TaskDurationMs": 374.52},
+        "speedup": 1.2,
+        "savedPct": 16.95,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "recharges",
+        "before": {"ms": 777.3, "requests": 1, "apiBytes": 62506, "resourceBytes": 62506, "nodes": 7312, "rows": 256, "longTasks": 2, "longest": 408, "ScriptDurationMs": 43.43, "LayoutDurationMs": 185.14, "LayoutCount": 2, "TaskDurationMs": 795.39},
+        "after": {"ms": 688, "requests": 1, "apiBytes": 62506, "resourceBytes": 62506, "nodes": 7312, "rows": 256, "longTasks": 2, "longest": 371, "ScriptDurationMs": 33.13, "LayoutDurationMs": 164.85, "LayoutCount": 2, "TaskDurationMs": 688.78},
+        "speedup": 1.13,
+        "savedPct": 11.49,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "openingBalances",
+        "before": {"ms": 65.4, "requests": 1, "apiBytes": 340, "resourceBytes": 340, "nodes": 68, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 3.94, "LayoutDurationMs": 7.35, "LayoutCount": 2, "TaskDurationMs": 67.02},
+        "after": {"ms": 47.6, "requests": 1, "apiBytes": 340, "resourceBytes": 340, "nodes": 68, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 1.8, "LayoutDurationMs": 6.63, "LayoutCount": 2, "TaskDurationMs": 42.08},
+        "speedup": 1.37,
+        "savedPct": 27.22,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "classGroups",
+        "before": {"ms": 4639.7, "requests": 1, "apiBytes": 1124223, "resourceBytes": 1124223, "nodes": 46119, "rows": 1952, "longTasks": 2, "longest": 2245, "ScriptDurationMs": 216.86, "LayoutDurationMs": 1016.95, "LayoutCount": 2, "TaskDurationMs": 4297.22},
+        "after": {"ms": 3816.7, "requests": 1, "apiBytes": 66306, "resourceBytes": 66306, "nodes": 46119, "rows": 1952, "longTasks": 2, "longest": 1894, "ScriptDurationMs": 204.66, "LayoutDurationMs": 822.95, "LayoutCount": 2, "TaskDurationMs": 3575.66},
+        "speedup": 1.22,
+        "savedPct": 17.74,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "studentProfiles",
+        "before": {"ms": 1127.9, "requests": 1, "apiBytes": 353, "resourceBytes": 353, "nodes": 9064, "rows": 256, "longTasks": 2, "longest": 633, "ScriptDurationMs": 47.4, "LayoutDurationMs": 206.02, "LayoutCount": 2, "TaskDurationMs": 1128.39},
+        "after": {"ms": 869, "requests": 1, "apiBytes": 353, "resourceBytes": 353, "nodes": 9064, "rows": 256, "longTasks": 2, "longest": 449, "ScriptDurationMs": 34.5, "LayoutDurationMs": 121.34, "LayoutCount": 2, "TaskDurationMs": 881.44},
+        "speedup": 1.3,
+        "savedPct": 22.95,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "teacherProfiles",
+        "before": {"ms": 195.5, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 945, "rows": 32, "longTasks": 1, "longest": 108, "ScriptDurationMs": 12.03, "LayoutDurationMs": 30.37, "LayoutCount": 2, "TaskDurationMs": 197.71},
+        "after": {"ms": 129.6, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 945, "rows": 32, "longTasks": 1, "longest": 60, "ScriptDurationMs": 6.26, "LayoutDurationMs": 22.08, "LayoutCount": 2, "TaskDurationMs": 133.73},
+        "speedup": 1.51,
+        "savedPct": 33.71,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "teacherTravelFees",
+        "before": {"ms": 81.2, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 687, "rows": 33, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.83, "LayoutDurationMs": 19.94, "LayoutCount": 1, "TaskDurationMs": 82.1},
+        "after": {"ms": 49.5, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 687, "rows": 33, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.67, "LayoutDurationMs": 11.99, "LayoutCount": 1, "TaskDurationMs": 50.37},
+        "speedup": 1.64,
+        "savedPct": 39.04,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "teacherDetail",
+        "before": {"ms": 188.8, "requests": 2, "apiBytes": 67039, "resourceBytes": 67039, "nodes": 1374, "rows": 31, "longTasks": 1, "longest": 61, "ScriptDurationMs": 6.62, "LayoutDurationMs": 34.59, "LayoutCount": 2, "TaskDurationMs": 117.79},
+        "after": {"ms": 105.5, "requests": 2, "apiBytes": 67039, "resourceBytes": 67039, "nodes": 1374, "rows": 31, "longTasks": 0, "longest": 0, "ScriptDurationMs": 5.32, "LayoutDurationMs": 26.4, "LayoutCount": 2, "TaskDurationMs": 85.03},
+        "speedup": 1.79,
+        "savedPct": 44.12,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "teacherSalaryRules",
+        "before": {"ms": 41.7, "requests": 1, "apiBytes": 312, "resourceBytes": 312, "nodes": 401, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 3.05, "LayoutDurationMs": 10.18, "LayoutCount": 2, "TaskDurationMs": 36.75},
+        "after": {"ms": 32.9, "requests": 1, "apiBytes": 312, "resourceBytes": 312, "nodes": 401, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 2.11, "LayoutDurationMs": 7.04, "LayoutCount": 2, "TaskDurationMs": 26.95},
+        "speedup": 1.27,
+        "savedPct": 21.1,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "staffPayroll",
+        "before": {"ms": 227.5, "requests": 3, "apiBytes": 934, "resourceBytes": 934, "nodes": 86, "rows": 2, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.75, "LayoutDurationMs": 15.06, "LayoutCount": 1, "TaskDurationMs": 49.25},
+        "after": {"ms": 220.7, "requests": 3, "apiBytes": 934, "resourceBytes": 934, "nodes": 86, "rows": 2, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.46, "LayoutDurationMs": 14.56, "LayoutCount": 1, "TaskDurationMs": 44.04},
+        "speedup": 1.03,
+        "savedPct": 2.99,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "staffAttendance",
+        "before": {"ms": 51.6, "requests": 3, "apiBytes": 934, "resourceBytes": 934, "nodes": 203, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.75, "LayoutDurationMs": 19.08, "LayoutCount": 1, "TaskDurationMs": 53.28},
+        "after": {"ms": 48.1, "requests": 3, "apiBytes": 934, "resourceBytes": 934, "nodes": 203, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.47, "LayoutDurationMs": 17.46, "LayoutCount": 1, "TaskDurationMs": 46.05},
+        "speedup": 1.07,
+        "savedPct": 6.78,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "expenses",
+        "before": {"ms": 33.3, "requests": 1, "apiBytes": 315, "resourceBytes": 315, "nodes": 60, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.74, "LayoutDurationMs": 7.87, "LayoutCount": 1, "TaskDurationMs": 25.38},
+        "after": {"ms": 28.6, "requests": 1, "apiBytes": 315, "resourceBytes": 315, "nodes": 60, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.5, "LayoutDurationMs": 7.63, "LayoutCount": 1, "TaskDurationMs": 22.9},
+        "speedup": 1.16,
+        "savedPct": 14.11,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgStudents",
+        "before": {"ms": 112.9, "requests": 1, "apiBytes": 24935, "resourceBytes": 24935, "nodes": 780, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 4.02, "LayoutDurationMs": 19.91, "LayoutCount": 3, "TaskDurationMs": 106.51},
+        "after": {"ms": 97.1, "requests": 1, "apiBytes": 24935, "resourceBytes": 24935, "nodes": 780, "rows": 32, "longTasks": 0, "longest": 0, "ScriptDurationMs": 3.52, "LayoutDurationMs": 13.08, "LayoutCount": 3, "TaskDurationMs": 80.67},
+        "speedup": 1.16,
+        "savedPct": 13.99,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgLedger",
+        "before": {"ms": 62.4, "requests": 1, "apiBytes": 13564, "resourceBytes": 13564, "nodes": 108, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 1.81, "LayoutDurationMs": 11.9, "LayoutCount": 3, "TaskDurationMs": 45.73},
+        "after": {"ms": 58.5, "requests": 1, "apiBytes": 13564, "resourceBytes": 13564, "nodes": 108, "rows": 1, "longTasks": 0, "longest": 0, "ScriptDurationMs": 1.39, "LayoutDurationMs": 10.16, "LayoutCount": 3, "TaskDurationMs": 34.37},
+        "speedup": 1.07,
+        "savedPct": 6.25,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "tgSettings",
+        "before": {"ms": 58.9, "requests": 1, "apiBytes": 818, "resourceBytes": 818, "nodes": 97, "rows": 4, "longTasks": 0, "longest": 0, "ScriptDurationMs": 4.37, "LayoutDurationMs": 7.97, "LayoutCount": 3, "TaskDurationMs": 33.59},
+        "after": {"ms": 46.1, "requests": 1, "apiBytes": 818, "resourceBytes": 818, "nodes": 97, "rows": 4, "longTasks": 0, "longest": 0, "ScriptDurationMs": 2.48, "LayoutDurationMs": 7.88, "LayoutCount": 2, "TaskDurationMs": 25.74},
+        "speedup": 1.28,
+        "savedPct": 21.73,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "baseData",
+        "before": {"ms": 47.1, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 217, "rows": 0, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.75, "LayoutDurationMs": 23.95, "LayoutCount": 1, "TaskDurationMs": 47.83},
+        "after": {"ms": 33.8, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 217, "rows": 0, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.49, "LayoutDurationMs": 17.56, "LayoutCount": 1, "TaskDurationMs": 36.3},
+        "speedup": 1.39,
+        "savedPct": 28.24,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "pricing",
+        "before": {"ms": 38.3, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 264, "rows": 21, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.85, "LayoutDurationMs": 11.3, "LayoutCount": 1, "TaskDurationMs": 39.4},
+        "after": {"ms": 27.3, "requests": 0, "apiBytes": 0, "resourceBytes": 0, "nodes": 264, "rows": 21, "longTasks": 0, "longest": 0, "ScriptDurationMs": 0.56, "LayoutDurationMs": 6.87, "LayoutCount": 1, "TaskDurationMs": 27.43},
+        "speedup": 1.4,
+        "savedPct": 28.72,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "userAdmin",
+        "before": {"ms": 76.2, "requests": 2, "apiBytes": 11954, "resourceBytes": 11954, "nodes": 569, "rows": 4, "longTasks": 0, "longest": 0, "ScriptDurationMs": 10.48, "LayoutDurationMs": 13.35, "LayoutCount": 2, "TaskDurationMs": 60.49},
+        "after": {"ms": 74.4, "requests": 2, "apiBytes": 11954, "resourceBytes": 11954, "nodes": 569, "rows": 4, "longTasks": 0, "longest": 0, "ScriptDurationMs": 10.39, "LayoutDurationMs": 13.47, "LayoutCount": 2, "TaskDurationMs": 61.11},
+        "speedup": 1.02,
+        "savedPct": 2.36,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      },
+      {
+        "name": "audit",
+        "before": {"ms": 171.9, "requests": 1, "apiBytes": 1873, "resourceBytes": 1873, "nodes": 219, "rows": 1, "longTasks": 1, "longest": 80, "ScriptDurationMs": 0.79, "LayoutDurationMs": 58.19, "LayoutCount": 1, "TaskDurationMs": 93.84},
+        "after": {"ms": 153.2, "requests": 1, "apiBytes": 1873, "resourceBytes": 1873, "nodes": 219, "rows": 1, "longTasks": 1, "longest": 68, "ScriptDurationMs": 0.52, "LayoutDurationMs": 49.92, "LayoutCount": 1, "TaskDurationMs": 79.82},
+        "speedup": 1.12,
+        "savedPct": 10.88,
+        "sameWidths": true,
+        "sameRows": true,
+        "sameNodes": true
+      }
+    ],
+    "png": [
+      {"mode": "parent", "width": 967, "height": 334, "before": 6.3, "after": 5.9, "speedup": 1.07, "savedPct": 6.35, "sameSha256": true, "sameSize": true},
+      {"mode": "teacher", "width": 1327, "height": 466, "before": 11.9, "after": 9.6, "speedup": 1.24, "savedPct": 19.33, "sameSha256": true, "sameSize": true},
+      {"mode": "student", "width": 1160, "height": 1634, "before": 54.1, "after": 48, "speedup": 1.13, "savedPct": 11.28, "sameSha256": false, "sameSize": true, "sameSha256WithFixedClock": true}
+    ]
+  },
+  "ledger": {"entries": 52800, "beforeMs": 1797.124, "afterMs": 261.846, "sameResult": true},
+  "indexWrite": {
+    "inserts": 10000,
+    "ms": [
+      [89.99, 104.97, 78.42],
+      [115.75, 121.78, 139.8]
+    ],
+    "bytes": [
+      13541376,
+      14012416
+    ]
+  },
+  "statements": {"students": 155, "periods": 2, "sameResults": true}
+}
