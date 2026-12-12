@@ -93,6 +93,51 @@ test('recharge dates override UI months and cross-month changes refresh summarie
  assert.equal((await summary('2026-03-01')).actual_balance,275);
  assert.equal((await create('2026-03-01','2026-03-01',0,0)).status,400);
 });
+test('a read during a streamed recharge cannot leave a stale opening balance', async () => {
+  const name = '合成并发结转';
+  const entry = { student_name: name, grade: '高一', recharge_date: '2026-04-10', cur_recharge: 100, cur_gift: 12 };
+  const id = (await api('/api/recharges', 'POST', entry)).data.row.id;
+  const read = () => api('/api/student/' + encodeURIComponent(name) + '/statement?start=2026-06-01&end=2026-06-30');
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const req = require('node:http').request('http://127.0.0.1:' + port + '/api/recharges/' + id,
+    { method: 'PATCH', headers: { cookie, 'content-type': 'application/json' } },
+    res => { res.resume(); resolve(res.statusCode); });
+  req.on('error', reject);
+  await new Promise(done => req.write('{"cur_recharge":', done));
+  try { assert.equal((await read()).data.summary.opening_actual_balance, 100); }
+  finally { req.end('80}'); }
+  assert.equal(await promise, 200);
+  assert.equal((await read()).data.summary.opening_actual_balance, 80);
+});
+test('student statement checkpoints match a cold replay and expire after early recharge edits', async () => {
+  const name = '合成结转回放';
+  const recharge = async (date, cash, gift) => {
+    const result = await api('/api/recharges', 'POST', {
+      student_name: name, grade: '高一', recharge_date: date, cur_recharge: cash, cur_gift: gift,
+    });
+    assert.equal(result.status, 201);
+    return result.data.row.id;
+  };
+  const first = await recharge('2026-04-10', 100, 15);
+  await recharge('2026-05-20', 50, 10);
+  await recharge('2026-06-03', -30, -5);
+  const statement = async (start, refresh = false) => {
+    const url = '/api/student/' + encodeURIComponent(name) + '/statement?start=' + start + '&end=2026-06-30';
+    const result = await api(url + (refresh ? '&refresh=1' : ''));
+    assert.equal(result.status, 200);
+    assert.ok(result.data.recharges.every(row => row.student_name === name));
+    return result.data;
+  };
+  const cold = await statement('2026-06-01', true);
+  await statement('2026-04-11', true);
+  assert.deepEqual(await statement('2026-06-01'), cold);
+  assert.deepEqual([cold.summary.opening_actual_balance, cold.summary.opening_gift_balance], [150, 25]);
+  assert.equal((await api('/api/recharges/' + first, 'PATCH', { cur_recharge: 80, cur_gift: 12 })).status, 200);
+  const edited = await statement('2026-06-01');
+  assert.deepEqual([edited.summary.opening_actual_balance, edited.summary.opening_gift_balance], [130, 22]);
+  assert.deepEqual([edited.summary.actual_balance, edited.summary.gift_balance], [100, 17]);
+  assert.deepEqual(edited, await statement('2026-06-01', true));
+});
 test('full Excel v4 restore fills historical dates inside the restore transaction',()=>{
  const { exportFullData, restoreFullData }=require('../src/excel/full_backup');
  const source=path.join(temp,'old-source','source.sqlite');fs.mkdirSync(path.dirname(source));init(source);

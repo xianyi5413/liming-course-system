@@ -36,6 +36,25 @@ after(async () => {
 });
 
 test("anonymous requests cannot access the data center", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center`); assert.equal(response.status, 401); });
+test("versioned assets negotiate gzip and revalidate, user responses remain private", async () => {
+  const origin = `http://127.0.0.1:${port}`;
+  const plain = await fetch(origin + "/app.js?v=test", { headers: { "accept-encoding": "gzip;q=0" } });
+  const compressed = await fetch(origin + "/app.js?v=test", { headers: { "accept-encoding": "gzip" } });
+  assert.equal(plain.headers.get("content-encoding"), null);
+  assert.equal(compressed.headers.get("content-encoding"), "gzip");
+  assert.equal(compressed.headers.get("vary"), "Accept-Encoding");
+  assert.equal(await compressed.text(), await plain.text());
+  const conditional = await fetch(origin + "/app.js?v=test", { headers: { "if-none-match": compressed.headers.get("etag") } });
+  assert.equal(conditional.status, 304);
+  for (const cookie of [ownerCookie, teacherCookie, ownerCookie]) {
+    const response = await fetch(origin + "/api/bootstrap", { headers: { cookie } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /private, no-store/);
+    const payload = await response.json();
+    assert.equal(payload.user.username, cookie === ownerCookie ? "boss" : "teacher");
+    if (cookie === teacherCookie) assert.deepEqual(payload.derived.student_summary, []);
+  }
+});
 test("cross-site OAuth callback converts invalid state to a safe one-time result marker", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center/baidu/callback?code=synthetic&state=invalid`, { redirect: "manual" }); assert.equal(response.status, 302); assert.equal(response.headers.get("location"), "/?baidu=failed"); assert.notEqual(response.status, 401); });
 test("ordinary teacher cannot access full-data management", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center`, { headers: { cookie: teacherCookie } }); assert.equal(response.status, 403); });
 test("owner can read the neutral initial data-center state", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center`, { headers: { cookie: ownerCookie } }); const data = await response.json(); assert.equal(response.status, 200); assert.equal(data.settings.remote_status, "not_configured"); assert.equal(data.settings.remote_plaintext_acknowledged, false); assert.equal(data.settings.local_storage_status, "not_created"); assert.equal(data.settings.enabled, false); assert.equal(data.baidu_schedule.due, false); assert.equal(data.baidu_schedule.reason, "disabled"); });
@@ -56,6 +75,24 @@ test("preflight detail and CSV expose safe role diagnostics only to data-center 
   for (const value of ["账号", "姓名", "当前角色", "错误原因", "处理建议", "broken-role", "账号保存了错误的角色名称"]) assert.match(csv, new RegExp(value)); assert.doesNotMatch(csv, /password_hash|access_token|app_secret/i);
   const repaired = new DatabaseSync(databasePath); repaired.prepare("UPDATE users SET role='owner' WHERE id=?").run(inserted.lastInsertRowid); repaired.close();
   const rechecked = await fetch(`http://127.0.0.1:${port}/api/data-center/preflight`, { headers: { cookie: ownerCookie } }); const result = await rechecked.json(); assert.equal(rechecked.status, 200); assert.equal(result.ok, true);
+});
+test("backup completing after logout keeps its audit trail and withholds the records", async () => {
+  const headers = { cookie: await login("boss"), "content-type": "application/json" };
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const lastId = db.prepare("SELECT IFNULL(MAX(id),0) id FROM backup_records").get().id;
+    const started = db.prepare("SELECT id FROM backup_records WHERE id > ?");
+    const pending = fetch(`http://127.0.0.1:${port}/api/data-center/backups`, { method: "POST", headers, body: "{}" });
+    for (let i = 0; i < 500 && !started.get(lastId); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    const { id } = started.get(lastId);
+    const logout = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, { method: "POST", headers, body: "{}" });
+    assert.equal(logout.status, 200);
+    const response = await pending;
+    assert.equal(response.status, 403);
+    assert.doesNotMatch(await response.text(), /"records?"|\.xlsx/);
+    assert.equal(db.prepare("SELECT status FROM backup_records WHERE id=?").get(id).status, "success");
+    assert.ok(db.prepare("SELECT 1 FROM operation_logs WHERE target_type='backup_records' AND target_id=?").get(String(id)));
+  } finally { db.close(); }
 });
 test("owner creates and verifies a managed full Excel backup", async () => {
   const headers = { cookie: ownerCookie, "content-type": "application/json" };

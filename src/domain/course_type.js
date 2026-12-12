@@ -29,7 +29,10 @@ function classGroupIdentity(row = {}) {
 }
 
 function classGroupLookupKey(row = {}) {
-  const identity = classGroupIdentity(row);
+  return identityKey(classGroupIdentity(row));
+}
+
+function identityKey(identity) {
   return [identity.teacher, identity.grade, identity.subject, identity.students_key].join('\u0001');
 }
 
@@ -50,7 +53,7 @@ function buildCourseTypeHistory(rows, settings = {}) {
       || !validDate(date) || !Number.isSafeInteger(id) || id <= 0 || row.deleted_at || row.deleted === true) continue;
     if (!choices.has(identity.grade)) choices.set(identity.grade, new Set(courseTypeOptions(identity.grade, settings)));
     if (!choices.get(identity.grade).has(type)) continue;
-    const key = classGroupLookupKey(identity);
+    const key = identityKey(identity);
     if (!groups.has(key)) groups.set(key, new Map());
     const types = groups.get(key);
     if (!types.has(type)) types.set(type, []);

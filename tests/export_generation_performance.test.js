@@ -47,3 +47,27 @@ test('optimized XML reader retains entities, rich text, numerical types and malf
     assert.throws(()=>codec.validateWorkbookStructure(codec.zipStore([...entries].map(([name,data])=>({name,data})))));
   }
 });
+
+test('strict worksheet parsing checks cell references, outer XML, shared text and external content', () => {
+  const buffer = codec.createWorkbook([{ name: '结构', rows: [['表头'], ['文本', 1.25]] }]);
+  const sheet = 'xl/worksheets/sheet1.xml', strings = 'xl/sharedStrings.xml';
+  const mutate = (name, transform) => {
+    const entries = codec.readZip(buffer);
+    entries.set(name, Buffer.from(transform(entries.get(name)?.toString() || '')));
+    return codec.zipStore([...entries].map(([name, data]) => ({ name, data })));
+  };
+  for (const [name, change, code] of [
+    [sheet, xml => xml.replace('<v>1</v>', '<v>9999</v>'), 'XLSX_SHARED_STRING_INDEX_INVALID'],
+    [sheet, xml => xml.replace('</worksheet>', '</bad>'), 'XLSX_XML_INVALID'],
+    [sheet, xml => xml.replace('</row><row', '</row><unclosed><row'), 'XLSX_XML_INVALID'],
+    [sheet, xml => xml.replace('</v></c>', '</c></v>'), 'XLSX_XML_INVALID'],
+    [sheet, xml => xml.replace('<v>1.25</v>', '<f>2</f><v>2</v>'), 'XLSX_FORMULA_FORBIDDEN'],
+    [strings, xml => xml.replace('文本', '&#1;'), 'XLSX_CONTROL_CHARACTER_INVALID'],
+    [strings, xml => xml.replace('文本', '&#xD800;'), 'XLSX_UNICODE_INVALID'],
+    [strings, xml => xml.replace('文本', 'a'.repeat(30001)), 'XLSX_CELL_TEXT_TOO_LONG'],
+    ['xl/vbaProject.bin', () => '', 'XLSX_EXTERNAL_CONTENT_FORBIDDEN'],
+    ['_rels/.rels', xml => xml.replace('Id="rId1"', 'Id="rId1" TargetMode="External"'), 'XLSX_EXTERNAL_CONTENT_FORBIDDEN'],
+  ]) assert.throws(() => codec.validateWorkbookStructure(mutate(name, change)), { code });
+  const rich = mutate(strings, xml => xml.replace('<t xml:space="preserve">文本</t>', '<r><t>文</t></r><r><t>本</t></r>'));
+  assert.deepEqual(codec.validateWorkbookStructure(rich).workbook.sheets[0].rows, [['表头'], ['文本', 1.25]]);
+});

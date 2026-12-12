@@ -88,7 +88,7 @@ function run(count, baseline = false) {
 }
 // Explicit snapshot mode only reads an isolated copy. Reports contain timings,
 // counts and hashes, never cell contents or account recovery credentials.
-function runSnapshot(dbPath, outputDir, { reference = false, includeOperationLogs = true, restore = false, level = 6 } = {}) {
+function runSnapshot(dbPath, outputDir, { reference = false, includeOperationLogs = true, restore = false, level = 6, measureReadback = false } = {}) {
   const source=path.resolve(dbPath), folder=path.resolve(outputDir), liveRoot=path.join(root,'data');
   const isInside=(parent,child)=>{const relative=path.relative(parent,child);return relative!==''&&!relative.startsWith('..')&&!path.isAbsolute(relative);};
   if(isInside(liveRoot,source)||isInside(liveRoot,folder)||source===folder)throw Error('Use an isolated database copy and output directory');
@@ -96,16 +96,28 @@ function runSnapshot(dbPath, outputDir, { reference = false, includeOperationLog
   const metrics={},zlib=require('node:zlib'),originalDeflate=zlib.deflateRawSync;
   zlib.deflateRawSync=function(data,options){const start=performance.now();try{return originalDeflate.call(this,data,{...options,level});}finally{metrics.deflate=(metrics.deflate||0)+performance.now()-start;}};
   instrument('src/backup/data_preflight.js',['assertDataPreflight'],metrics);
-  const codec=instrument('src/excel/xlsx_codec.js',['createWorkbook','worksheetXml','zipStore','validateWorkbookStructure','parseWorkbook','crc32'],metrics,reference);
+  const codec=instrument('src/excel/xlsx_codec.js',['createWorkbook','worksheetXml','zipStore','validateWorkbookStructure','parseWorkbook','crc32','sharedStrings','assertWellFormedXml','readZip'],metrics,reference);
   const full=instrument('src/excel/full_backup.js',['sourceDataFromDb','visibleRecords','buildVisibleSheet','addMapping','sha256'],metrics,reference);
   let sqlCount=0,writeMs=0;const originalPrepare=DatabaseSync.prototype.prepare,originalWrite=fs.writeFileSync;
   DatabaseSync.prototype.prepare=function(...args){sqlCount++;return originalPrepare.apply(this,args);};
   fs.writeFileSync=function(...args){const start=performance.now();try{return originalWrite.apply(this,args);}finally{writeMs+=performance.now()-start;}};
   const options={dbPath:source,outputPath:path.join(folder,'snapshot.xlsx'),createdAt:new Date('2026-12-09T00:00:00Z'),appVersion:'snapshot-benchmark',appGitCommit:'fixed-snapshot',includeOperationLogs};
-  const began=performance.now();let result;
+  const cpuStart=process.cpuUsage(),began=performance.now();let result;
   try{result=full.exportFullData(options);}finally{DatabaseSync.prototype.prepare=originalPrepare;fs.writeFileSync=originalWrite;zlib.deflateRawSync=originalDeflate;}
   const totalMs=performance.now()-began;
+  const cpu=process.cpuUsage(cpuStart);
   const report={reference:reference||'working-tree',include_operation_logs:includeOperationLogs,level,database_bytes:fs.statSync(source).size,database_sha256:crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex'),bytes:result.buffer.length,total_ms:totalMs,phases_ms:{...metrics},write_ms:writeMs,sql_prepares:sqlCount,peak_rss_kib:process.resourceUsage().maxRSS,counts:result.counts};
+  report.cpu_ms=(cpu.user+cpu.system)/1000;
+  if(measureReadback){
+    const importer=instrument('src/excel/import_service.js',[],metrics,reference);
+    const target=path.join(folder,'readback.sqlite');
+    const measure=(key,action)=>{const start=performance.now();action();report[key]=performance.now()-start;};
+    measure('verify_ms',()=>full.verifyFullData(options.outputPath));
+    fs.copyFileSync(source,target,fs.constants.COPYFILE_EXCL);
+    measure('restore_ms',()=>full.restoreFullData({dbPath:target,inputPath:options.outputPath}));
+    // The source is the pre-restore snapshot of this disposable target.
+    measure('import_ms',()=>importer.importFullExcel({dbPath:target,inputPath:options.outputPath,mode:'overwrite',preBackupSatisfied:true}));
+  }
   // Central directory sizes, without materializing another inflated workbook.
   const buffer=result.buffer,end=buffer.length-22,total=buffer.readUInt16LE(end+10);let cursor=buffer.readUInt32LE(end+16);report.members=[];
   for(let i=0;i<total;i++){const n=buffer.readUInt16LE(cursor+28),extra=buffer.readUInt16LE(cursor+30),comment=buffer.readUInt16LE(cursor+32),name=buffer.subarray(cursor+46,cursor+46+n).toString('utf8');const match=name.match(/worksheets\/sheet(\d+)\.xml/);report.members.push({name,sheet:match?result.sheets[Number(match[1])-1]:null,compressed:buffer.readUInt32LE(cursor+20),expanded:buffer.readUInt32LE(cursor+24)});cursor+=46+n+extra+comment;}
@@ -125,7 +137,7 @@ function runSnapshot(dbPath, outputDir, { reference = false, includeOperationLog
   fs.writeFileSync(path.join(folder,'metrics.json'),JSON.stringify(report,null,2));return report;
 }
 if(require.main===module){
-  if(process.argv.includes('--snapshot')){const value=key=>process.argv[process.argv.indexOf(key)+1];const report=runSnapshot(value('--snapshot'),value('--output'),{reference:process.argv.includes('--reference')?value('--reference'):false,includeOperationLogs:!process.argv.includes('--without-logs'),restore:process.argv.includes('--restore'),level:process.argv.includes('--level')?Number(value('--level')):6});process.stdout.write(JSON.stringify({bytes:report.bytes,total_ms:report.total_ms,peak_rss_kib:report.peak_rss_kib,restore_ms:report.restore_ms,phases_ms:report.phases_ms,restored:report.restored})+'\n');}
+  if(process.argv.includes('--snapshot')){const value=key=>process.argv[process.argv.indexOf(key)+1];const report=runSnapshot(value('--snapshot'),value('--output'),{reference:process.argv.includes('--reference')?value('--reference'):false,includeOperationLogs:!process.argv.includes('--without-logs'),restore:process.argv.includes('--restore'),measureReadback:process.argv.includes('--measure-readback'),level:process.argv.includes('--level')?Number(value('--level')):6});process.stdout.write(JSON.stringify({bytes:report.bytes,total_ms:report.total_ms,cpu_ms:report.cpu_ms,peak_rss_kib:report.peak_rss_kib,verify_ms:report.verify_ms,restore_ms:report.restore_ms,import_ms:report.import_ms,phases_ms:report.phases_ms,restored:report.restored})+'\n');}
   else process.stdout.write(JSON.stringify(run(Number(process.argv[2]||1000),process.argv.includes('--baseline')))+'\n');
 }
 module.exports={seed,run,instrument,runSnapshot,BASELINE};

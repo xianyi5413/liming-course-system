@@ -35,9 +35,12 @@ function account(
     .sort(
       (a, b) => a.date.localeCompare(b.date) || eventOrder(a) - eventOrder(b),
     );
-  const months = [
-    ...new Set([...rows.map((r) => r.date.slice(0, 7)), month]),
-  ].sort();
+  const byMonth = new Map([[month, []]]);
+  for (const row of rows) {
+    const key = row.date.slice(0, 7);
+    if (!byMonth.has(key)) byMonth.set(key, []);
+    byMonth.get(key).push(row);
+  }
   let carry = { actual: 0, gift: 0 },
     result;
   // Range totals use the final allocations of actual ledger events. In particular,
@@ -48,7 +51,7 @@ function account(
     actual_refund: 0, gift_refund: 0, adjustment: 0,
     actual_adjustment: 0, gift_adjustment: 0, prior_debt_gift_offset: 0,
   } : null;
-  for (const key of months) {
+  for (const key of [...byMonth.keys()].sort()) {
     if (key > month) break;
     let batches = [];
     engine.addStudentAccountBatch(batches, {
@@ -56,7 +59,7 @@ function account(
       gift_balance: carry.gift,
       source_type: "opening",
     });
-    const current = rows.filter((r) => r.date.startsWith(key)),
+    const current = byMonth.get(key),
       groups = new Map(),
       active = new Map();
     const allocations = new Map();
@@ -166,7 +169,7 @@ function account(
         continue;
       }
       let prior = null;
-      for (const row of event.list) {
+      for (const [index, row] of event.list.entries()) {
         if (row.kind === "考勤冲正") {
           if (!prior || prior.row.amount !== -row.amount)
             throw Error("托管冲正缺少匹配的原扣费");
@@ -185,7 +188,8 @@ function account(
         } else {
           if (row.kind !== "考勤扣费" || row.amount >= 0 || prior)
             throw Error("托管扣费记录关联异常");
-          prior = { row, batches: structuredClone(batches) };
+          // Only another entry for this attendance can roll back the charge.
+          if (index + 1 < event.list.length) prior = { row, batches: structuredClone(batches) };
           const charge = engine.consumeStudentBalance(batches, -row.amount, {
             date: row.date,
             lesson_id: row.id,

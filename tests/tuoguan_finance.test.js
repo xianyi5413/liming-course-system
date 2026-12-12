@@ -23,10 +23,11 @@ function fixture(t, file = false) {
     start_date: "2026-09-01",
   });
   write("rule", {
+    stage: "初中",
     effective_date: "2026-09-01",
     present: 5000,
     leave_fee: 2500,
-    absent: 5000,
+    absent: 0,
   });
   const money = (actual, gift, date = "2026-09-01", kind = "充值") =>
     write("money", {
@@ -250,7 +251,7 @@ test("legacy nonzero ledgers migrate idempotently with original values and unres
     null,
   );
 });
-test("v3 transfer preserves split balances and IDs; v1 compatibility retains legacy amounts and conflicts", async (t) => {
+test("v7 transfer preserves split balances and IDs; v1 compatibility retains legacy amounts and conflicts", async (t) => {
   const a = fixture(t, true),
     b = fixture(t, true);
   b.db.exec(
@@ -260,7 +261,7 @@ test("v3 transfer preserves split balances and IDs; v1 compatibility retains leg
   a.attend();
   a.money(1000, 0, "2026-10-01");
   const bundle = T.exportData(a.db);
-  assert.equal(bundle.version, 5);
+  assert.equal(bundle.version, 7);
   let input = JSON.stringify(bundle);
   const plan = T.plan(b.db, T.parse(b.db, input));
   assert.equal(plan.summary.gift_recharge, 6000);
@@ -275,6 +276,7 @@ test("v3 transfer preserves split balances and IDs; v1 compatibility retains leg
   );
   const v1 = structuredClone(bundle);
   v1.version = 1;
+  delete v1.teacher_links;
   for (const row of v1.records.tg_ledger) {
     delete row.record.actual_amount;
     delete row.record.gift_amount;
@@ -285,7 +287,10 @@ test("v3 transfer preserves split balances and IDs; v1 compatibility retains leg
   assert.ok(
     old.records.tg_ledger.every((i) => i.record.actual_amount === null),
   );
-  assert.ok(T.plan(b.db, old).conflicts.length > 0);
+  // A second import has a synchronization baseline. Make the target diverge
+  // independently before expecting the split-less v1 source to conflict.
+  b.db.exec("UPDATE tg_ledger SET notes='目标独立修改' WHERE kind='充值'");
+  assert.ok(T.plan(b.db, old).conflicts.some(row => row.table === "tg_ledger"));
   const legacyTarget = fixture(t, true);
   legacyTarget.db.exec(
     "DELETE FROM tg_periods;DELETE FROM tg_students;DELETE FROM tg_rules;DELETE FROM tg_audit;DELETE FROM tg_requests",
@@ -322,7 +327,7 @@ test("v3 transfer preserves split balances and IDs; v1 compatibility retains leg
 test("historical grade and saved attendance membership exclude periods, defaults and anomaly-only profiles", (t) => {
   const f = fixture(t);
   f.attend("2026-09-02", "不适用");
-  f.write("student", { id: 1, name: "合成托管", grade: "初三", version: 1 });
+  f.write("student", { id: 1, name: "合成托管", grade: "初三", grade_effective_date: "2026-10-01", version: 1 });
   assert.equal(f.read().grade, "初一");
   assert.equal(f.read().has_attendance, true);
   const s = f.write("student", {
