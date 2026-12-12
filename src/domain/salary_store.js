@@ -97,17 +97,18 @@ function createSalaryStore(db, { minutes, legacyRule, eligible }) {
     const rule = table ? W.tableRule(ctx, table, lesson, minutes(lesson.time_slot)) : null;
     const legacy = !table && oldRules !== false ? legacyRule(lesson, oldRules) : null;
     const base = W.resolveBase(lesson, rule, legacy);
+    const payrollEligible = eligible(lesson);
     return {
-      teacher_base_salary: !eligible(lesson) ? 0 : base.cents == null ? null : base.cents / 100,
+      teacher_base_salary: !payrollEligible ? 0 : base.cents == null ? null : base.cents / 100,
       teacher_base_salary_source: base.source,
       teacher_base_salary_display_source: base.source,
       salary_table_id: table?.id ?? null,
       salary_rule_expression: rule ? (rule.matched ? rule.expression : '无规则') : (legacy?.calculation ? String(legacy.calculation.salary) : '无规则'),
       salary_rule_reason: rule?.reason || legacy?.reason || '',
       salary_rule_missing: Boolean(table && !rule.matched),
-      performance_base: eligible(lesson) && rule?.matched ? rule.performance_cents / 100 : 0,
+      performance_base: payrollEligible && rule?.matched ? rule.performance_cents / 100 : 0,
       rule_base_salary: rule?.matched ? rule.base_cents / 100 : legacy?.calculation?.salary ?? null,
-      payroll_eligible: eligible(lesson),
+      payroll_eligible: payrollEligible,
     };
   }
   function override(id, body) {
@@ -136,13 +137,13 @@ function createSalaryStore(db, { minutes, legacyRule, eligible }) {
       const key = JSON.stringify([lesson.teacher_name, lesson.month_key]);
       const k = coefficients.get(key) ?? 1;
       const previous = running.get(key) || 0;
-      const performance = eligible(lesson) ? Math.round(resolved.performance_base * 100) : 0;
+      const performance = Math.round(resolved.performance_base * 100);
       running.set(key, previous + performance);
-      const pending = eligible(lesson) && (resolved.salary_rule_missing || (performance > 0 && k == null));
+      const pending = resolved.payroll_eligible && (resolved.salary_rule_missing || (performance > 0 && k == null));
       // Difference of cumulative rounded amounts allocates the monthly rounding
       // remainder deterministically; monthly finance and payroll reconcile.
       const allocated = k == null ? 0 : W.Formula.total(0, previous + performance, k) - W.Formula.total(0, previous, k);
-      result.set(lesson.id, { ...resolved, teacher_payroll_pending: pending, teacher_payroll_amount: eligible(lesson) ? ((Math.round((resolved.teacher_base_salary || 0) * 100) + allocated) / 100) : 0 });
+      result.set(lesson.id, { ...resolved, teacher_payroll_pending: pending, teacher_payroll_amount: resolved.payroll_eligible ? ((Math.round((resolved.teacher_base_salary || 0) * 100) + allocated) / 100) : 0 });
     }
     return result;
   }

@@ -36,6 +36,25 @@ after(async () => {
 });
 
 test("anonymous requests cannot access the data center", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center`); assert.equal(response.status, 401); });
+test("versioned assets negotiate gzip and revalidate, user responses remain private", async () => {
+  const origin = `http://127.0.0.1:${port}`;
+  const plain = await fetch(origin + "/app.js?v=test", { headers: { "accept-encoding": "gzip;q=0" } });
+  const compressed = await fetch(origin + "/app.js?v=test", { headers: { "accept-encoding": "gzip" } });
+  assert.equal(plain.headers.get("content-encoding"), null);
+  assert.equal(compressed.headers.get("content-encoding"), "gzip");
+  assert.equal(compressed.headers.get("vary"), "Accept-Encoding");
+  assert.equal(await compressed.text(), await plain.text());
+  const conditional = await fetch(origin + "/app.js?v=test", { headers: { "if-none-match": compressed.headers.get("etag") } });
+  assert.equal(conditional.status, 304);
+  for (const cookie of [ownerCookie, teacherCookie, ownerCookie]) {
+    const response = await fetch(origin + "/api/bootstrap", { headers: { cookie } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /private, no-store/);
+    const payload = await response.json();
+    assert.equal(payload.user.username, cookie === ownerCookie ? "boss" : "teacher");
+    if (cookie === teacherCookie) assert.deepEqual(payload.derived.student_summary, []);
+  }
+});
 test("cross-site OAuth callback converts invalid state to a safe one-time result marker", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center/baidu/callback?code=synthetic&state=invalid`, { redirect: "manual" }); assert.equal(response.status, 302); assert.equal(response.headers.get("location"), "/?baidu=failed"); assert.notEqual(response.status, 401); });
 test("ordinary teacher cannot access full-data management", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center`, { headers: { cookie: teacherCookie } }); assert.equal(response.status, 403); });
 test("owner can read the neutral initial data-center state", async () => { const response = await fetch(`http://127.0.0.1:${port}/api/data-center`, { headers: { cookie: ownerCookie } }); const data = await response.json(); assert.equal(response.status, 200); assert.equal(data.settings.remote_status, "not_configured"); assert.equal(data.settings.remote_plaintext_acknowledged, false); assert.equal(data.settings.local_storage_status, "not_created"); assert.equal(data.settings.enabled, false); assert.equal(data.baidu_schedule.due, false); assert.equal(data.baidu_schedule.reason, "disabled"); });

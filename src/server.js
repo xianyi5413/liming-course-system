@@ -20,7 +20,6 @@ const zlib = require("node:zlib");
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const { DatabaseSync } = require("node:sqlite");
-const { buildFullDataBuffer, fullDataFilename } = require("./excel/full_backup");
 const { TEMPLATE_FILENAME, createTemplateBuffer, previewImport, importFullExcel } = require("./excel/import_service");
 const { BackupCleanupService } = require("./backup/cleanup_service");
 const { BackupService, ensureBackupColumns } = require("./backup/backup_service");
@@ -58,7 +57,7 @@ const publicDir = path.join(rootDir, "public");
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(rootDir, "data"));
 const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "liming-local.sqlite"));
 const port = Number(process.env.PORT || 5177);
-const APP_VERSION = process.env.APP_VERSION || "20261209-course-type-history";
+const APP_VERSION = process.env.APP_VERSION || "20261212-system-performance";
 function gitInfo(...args) {
   try { return execFileSync('git', args, { cwd: rootDir, encoding:'utf8', windowsHide:true, timeout:2000, stdio:['ignore','pipe','ignore'] }).trim(); }
   catch { return ''; }
@@ -789,6 +788,10 @@ function initDb() {
   db.prepare("CREATE INDEX IF NOT EXISTS idx_course_notice_completion_key ON course_notice_completion_records(unique_key)").run();
   db.prepare("CREATE INDEX IF NOT EXISTS idx_course_notice_completion_object ON course_notice_completion_records(send_object_key)").run();
   db.prepare("CREATE INDEX IF NOT EXISTS idx_operation_logs_created_at ON operation_logs(created_at)").run();
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_lessons_date ON lessons(date);
+    CREATE INDEX IF NOT EXISTS idx_lessons_month ON lessons(month_key);
+  `);
   db.prepare("CREATE INDEX IF NOT EXISTS idx_operation_logs_operator ON operation_logs(operator_name, operator_account)").run();
   db.prepare("CREATE INDEX IF NOT EXISTS idx_operation_logs_type ON operation_logs(operation_type)").run();
   db.prepare("CREATE INDEX IF NOT EXISTS idx_operation_logs_status ON operation_logs(result_status)").run();
@@ -1099,6 +1102,28 @@ function dataJobManager() {
   if (!dataJobs) dataJobs = new WorkerJobs({ workerPath: path.join(__dirname, 'backup/data_worker.js'), onExpire: job => { if (job.artifact) { try { fs.rmSync(job.artifact, { force: true }); } catch {} } } });
   return dataJobs;
 }
+
+// Keep the original request/response contract and share the single worker slot
+// with export, preview and restore. Only a completed worker can resolve a request.
+function runDataRequest(user, kind, options) {
+  const manager = dataJobManager();
+  return new Promise((resolve, reject) => {
+    let details;
+    manager.start(user.id, crypto.randomUUID(), {
+      kind, owner: user.id, dbPath, dataDir, appVersion: APP_VERSION, appGitCommit: APP_GIT_COMMIT, direct: true, ...options,
+    }, {
+      decode(message) {
+        details = message.error?.details;
+        return message;
+      },
+      finish(job) {
+        manager.jobs.delete(job.id);
+        if (job.error) reject(Object.assign(new Error(job.error.message), job.error, { details }));
+        else resolve(job);
+      },
+    });
+  });
+}
 function backupService() {
   if (!backupServiceInstance) backupServiceInstance = new BackupService({ dbPath, dataDir, appVersion: APP_VERSION, remoteUploader: (options) => baiduBackupManager().upload({ ...options, remoteDirectory: options.remoteDirectory || loadFullBackupSettings(dbPath).remote_directory }) });
   return backupServiceInstance;
@@ -1220,12 +1245,28 @@ const derivedCaches = {
   studentBalanceThroughDate: new Map(),
   financeBase: new Map(),
 };
+// Writes still invalidate every month. Bound the read-only lifetime as users
+// step through different students, date ranges and historical months.
+const derivedCacheLimits = { bootstrap: 3, studentBalanceThroughDate: 512 };
 function cacheKey(...parts) {
   return parts.map((part) => text(part)).join("|");
 }
 
-function cloneDerivedValue(value) {
+function cloneDerivedValue(value, cacheName) {
+  // buildFeeDetails emits flat records with scalar fields. Keep each row
+  // independent without serializing the complete month's strings a second time.
+  if (cacheName === "feeDetails") return value.map(row => ({ ...row }));
   return value == null ? value : structuredClone(value);
+}
+
+// Bootstrap is only read by sanitizeBootstrap, which constructs a fresh response
+// for the authenticated user. Freeze the private snapshot once, including nested rows.
+function freezeBootstrap(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freezeBootstrap(child);
+  }
+  return value;
 }
 
 function derivedCacheEntryCount() {
@@ -1247,18 +1288,23 @@ function logDerivedTiming(label, elapsedMs, extra = "") {
   }
 }
 
-function cachedDerived(cacheName, key, label, build, decorate = (value) => value) {
+function cachedDerived(cacheName, key, label, build, decorate = (value) => value, select = (value) => value) {
   const cache = derivedCaches[cacheName];
   if (cache?.has(key)) {
     if (DERIVED_CACHE_DEBUG) console.info(`[perf] ${label} cache hit`);
-    return decorate(cloneDerivedValue(cache.get(key)));
+    const selected = select(cache.get(key));
+    return decorate(cacheName === "bootstrap" ? selected : cloneDerivedValue(selected, cacheName));
   }
   const started = performance.now();
   const value = build();
   const elapsed = performance.now() - started;
-  if (cache) cache.set(key, cloneDerivedValue(value));
+  if (cache) {
+    if (cache.size >= (derivedCacheLimits[cacheName] || 24)) cache.delete(cache.keys().next().value);
+    const copy = cloneDerivedValue(value, cacheName);
+    cache.set(key, cacheName === "bootstrap" ? freezeBootstrap(copy) : copy);
+  }
   logDerivedTiming(label, elapsed, "cache miss");
-  return decorate(value);
+  return decorate(select(value));
 }
 
 function markFeeDetails(rows, monthKey) {
@@ -1973,8 +2019,12 @@ function historicalCourseStatusValues() {
 function deriveStatus(row = {}, knownStatuses = null) {
   const current = text(row.status);
   // Historical financial interpretation is independent of selectable UI candidates.
-  const statuses = knownStatuses || historicalCourseStatusValues();
-  if ((statuses instanceof Set ? statuses.has(current) : statuses.includes(current))) return current;
+  // These values are always present, independently of custom candidates.
+  if (!knownStatuses && (STATUS.includes(current) || current === "未缴费")) return current;
+  if (current) {
+    const statuses = knownStatuses || historicalCourseStatusValues();
+    if (statuses instanceof Set ? statuses.has(current) : statuses.includes(current)) return current;
+  }
   if (row.lesson_status === "试课") return "试课";
   if (row.lesson_status === "考试") return "考试";
   if (row.lesson_status === "上课（未缴费）") return "未缴费";
@@ -2017,10 +2067,6 @@ function effectiveTeacherSalary(row) {
 
 function isUnpaid(row) {
   return deriveStatus(row) === "未缴费";
-}
-
-function isBillableDetail(row) {
-  return isCompletedLesson(row);
 }
 
 function xmlDecode(value) {
@@ -2380,15 +2426,13 @@ function activeStudentPricingRuleForLesson({ studentName, grade, subject, studen
   const name = text(studentName);
   const gradeValue = text(grade);
   const subjectValue = text(subject);
-  const studentNamesValue = normalizedStudents(studentNames);
+  const studentNamesValue = lookups?.studentSets?.get(studentNames) ?? normalizedStudents(studentNames);
+  lookups?.studentSets?.set(studentNames, studentNamesValue);
   if (!name || !gradeValue || !subjectValue || !studentNamesValue) return null;
   if (lookups?.studentPricingRules) {
     return lookups.studentPricingRules.get(studentPricingRuleKey({
-      student_name: name,
-      grade: gradeValue,
-      subject: subjectValue,
-      student_names: studentNamesValue,
-    })) || null;
+      student_name: name, grade: gradeValue, subject: subjectValue,
+    }, studentNamesValue)) || null;
   }
   return all(`
     SELECT *
@@ -2401,7 +2445,7 @@ function activeStudentPricingRuleForLesson({ studentName, grade, subject, studen
   `, [name, gradeValue, subjectValue]).find((rule) => normalizedStudents(rule.student_names) === studentNamesValue) || null;
 }
 
-function feePricingLookups(readRows = all, studentName = "") {
+function feePricingLookups(readRows = all, studentName = "", lessons = null) {
   const params = studentName ? [studentName] : [];
   const feeOverrides = new Map(readRows("SELECT lesson_id, student_name, unit_price FROM fee_overrides" + (studentName ? " WHERE student_name=?" : ""), params)
     .map((row) => [`${Number(row.lesson_id)}\u0001${text(row.student_name)}`, row]));
@@ -2412,8 +2456,8 @@ function feePricingLookups(readRows = all, studentName = "") {
   }
   const pricingStandards = new Map(readRows("SELECT grade, student_count, unit_price FROM pricing_standards")
     .map((row) => [`${text(row.grade)}\u0001${Number(row.student_count)}`, row]));
-  const lessonFeeModes = new Map(readRows("SELECT id, student_fee_mode FROM lessons").map(row => [Number(row.id), row.student_fee_mode]));
-  return { feeOverrides, studentPricingRules, pricingStandards, lessonFeeModes };
+  const lessonFeeModes = new Map((lessons || readRows("SELECT id, student_fee_mode FROM lessons")).map(row => [Number(row.id), row.student_fee_mode]));
+  return { feeOverrides, studentPricingRules, pricingStandards, lessonFeeModes, studentSets: new Map() };
 }
 
 function unitPriceFor({ studentName, subject, grade, studentCount, lessonId, status, studentNames }, lookups = null) {
@@ -2453,12 +2497,12 @@ function unitPriceFor({ studentName, subject, grade, studentCount, lessonId, sta
   };
 }
 
-function studentPricingRuleKey(row) {
+function studentPricingRuleKey(row, studentsKey = normalizedStudents(row.student_names)) {
   return [
     text(row.student_name),
     text(row.grade),
     text(row.subject),
-    normalizedStudents(row.student_names),
+    studentsKey,
   ].join("\u0001");
 }
 
@@ -2513,6 +2557,7 @@ function syncStudentPricingCandidatesFromLessons({ lessons = null, rules = null 
   return withTransaction(() => {
     const existingKeys = new Set((rules || all("SELECT * FROM student_pricing")).map((rule) => studentPricingRuleKey(rule)));
     const seenLessonKeys = new Set();
+    const studentSets = new Map();
     const skippedReasons = new Map();
     const insert = db.prepare(`
       INSERT INTO student_pricing(student_name, grade, subject, student_names, custom_price, notes)
@@ -2531,7 +2576,8 @@ function syncStudentPricingCandidatesFromLessons({ lessons = null, rules = null 
       scannedLessonCount += 1;
       const grade = text(lesson.grade);
       const subject = text(lesson.subject);
-      const studentNames = normalizedStudents(lesson.student_names);
+      const studentNames = studentSets.get(lesson.student_names) ?? normalizedStudents(lesson.student_names);
+      studentSets.set(lesson.student_names, studentNames);
       const students = splitStudents(studentNames);
       const missing = [];
       if (!grade) missing.push("缺少年级");
@@ -2545,7 +2591,7 @@ function syncStudentPricingCandidatesFromLessons({ lessons = null, rules = null 
 
       for (const studentName of students) {
         const candidate = { student_name: studentName, grade, subject, student_names: studentNames };
-        const key = studentPricingRuleKey(candidate);
+        const key = studentPricingRuleKey(candidate, studentNames);
         if (seenLessonKeys.has(key)) continue;
         seenLessonKeys.add(key);
         if (existingKeys.has(key)) {
@@ -2572,12 +2618,15 @@ function syncStudentPricingCandidatesFromLessons({ lessons = null, rules = null 
   });
 }
 
-function upsertStudent(name, grade) {
-  if (!name) return;
-  db.prepare(`
+function studentUpsertStatement() {
+  return db.prepare(`
     INSERT INTO students(name, grade) VALUES (?, ?)
     ON CONFLICT(name) DO UPDATE SET grade = COALESCE(NULLIF(excluded.grade, ''), students.grade)
-  `).run(name, grade || "");
+  `);
+}
+
+function upsertStudent(name, grade) {
+  if (name) studentUpsertStatement().run(name, grade || "");
 }
 
 function upsertTeacher(name) {
@@ -2587,9 +2636,13 @@ function upsertTeacher(name) {
 }
 
 function syncStudentsFromLessons() {
-  for (const lesson of all("SELECT student_names, grade FROM lessons")) {
-    for (const name of splitStudents(lesson.student_names)) upsertStudent(name, lesson.grade);
-  }
+  const insert = studentUpsertStatement();
+  // Preserve source order, grade overrides and the original allocation of student IDs.
+  withTransaction(() => {
+    for (const lesson of all("SELECT student_names, grade FROM lessons ORDER BY id")) {
+      for (const name of splitStudents(lesson.student_names)) insert.run(name, lesson.grade || "");
+    }
+  });
 }
 
 function syncTeachersFromLessons() {
@@ -2643,7 +2696,7 @@ function activeTeacherNames(monthKey) {
 
 function activeStudentNames(monthKey) {
   const active = new Set();
-  for (const lesson of all("SELECT student_names FROM lessons WHERE month_key = ?", [monthKey])) {
+  for (const lesson of all("SELECT DISTINCT student_names FROM lessons WHERE month_key = ?", [monthKey])) {
     for (const name of splitStudents(lesson.student_names)) active.add(name);
   }
   for (const recharge of all(
@@ -2661,9 +2714,8 @@ function teachersForMonth(monthKey, includeInactive = false) {
     ...row,
     active_this_month: active.has(row.name),
   }));
-  for (const name of active) {
-    if (!rows.some((row) => row.name === name)) rows.push({ id: null, name, active_this_month: true });
-  }
+  for (const row of rows) active.delete(row.name);
+  for (const name of active) rows.push({ id: null, name, active_this_month: true });
   return rows
     .filter((row) => includeInactive || row.active_this_month)
     .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN"));
@@ -2675,9 +2727,8 @@ function studentsForMonth(monthKey, includeInactive = false) {
     ...row,
     active_this_month: active.has(row.name),
   }));
-  for (const name of active) {
-    if (!rows.some((row) => row.name === name)) rows.push({ id: null, name, grade: "", active_this_month: true });
-  }
+  for (const row of rows) active.delete(row.name);
+  for (const name of active) rows.push({ id: null, name, grade: "", active_this_month: true });
   return rows
     .filter((row) => includeInactive || row.active_this_month)
     .sort((a, b) => compareGradeName(a.grade, b.grade) || a.name.localeCompare(b.name, "zh-Hans-CN"));
@@ -2695,18 +2746,19 @@ function firstTeacherLessonDate(name) {
   `, [name])?.first_lesson_date);
 }
 
-function firstStudentLessonDate(name) {
-  const studentName = text(name);
-  if (!studentName) return "";
+function firstStudentLessonDates() {
+  const first = new Map();
   for (const lesson of all(`
     SELECT date, student_names
     FROM lessons
     WHERE date IS NOT NULL AND TRIM(date) <> ''
     ORDER BY date, id
   `)) {
-    if (splitStudents(lesson.student_names).includes(studentName)) return text(lesson.date);
+    for (const name of splitStudents(lesson.student_names)) {
+      if (!first.has(name)) first.set(name, text(lesson.date));
+    }
   }
-  return "";
+  return first;
 }
 
 function teacherProfiles() {
@@ -2763,6 +2815,7 @@ function salaryTableTeacher(user, id, write) {
 }
 
 function studentProfiles() {
+  const firstDates = firstStudentLessonDates();
   // Fetch stages once: the prior per-student lookup was an N+1 query on every
   // profile/recharge page entry.
   const stageRows = studentGradeStages();
@@ -2779,7 +2832,7 @@ function studentProfiles() {
     const gradeStages = stagesByStudent.get(text(row.name).trim()) || [];
     return {
       ...row,
-      first_lesson_date: firstStudentLessonDate(row.name),
+      first_lesson_date: firstDates.get(text(row.name)) || "",
       grade_stages: gradeStages,
       current_grade: currentStudentGradeFromStages(gradeStages, row.grade),
     };
@@ -3084,8 +3137,9 @@ function backfillStudentJoinedAt() {
       WHERE TRIM(COALESCE(joined_at, '')) = ''
       ORDER BY name
     `);
+    const firstDates = firstStudentLessonDates();
     for (const row of rows) {
-      const joinedAt = firstStudentLessonDate(row.name);
+      const joinedAt = firstDates.get(text(row.name));
       if (!joinedAt) {
         skippedRows.push({ id: row.id, name: row.name });
         continue;
@@ -3569,16 +3623,23 @@ function patchExpense(id, body) {
 
 function buildFeeDetails(monthKey) {
   const started = performance.now();
-  const lessons = all("SELECT * FROM lessons WHERE month_key = ? ORDER BY date, teacher_name, time_slot, sort_order, id", [monthKey]);
+  const lessons = all(`SELECT id,student_names,teacher_name,date,lesson_status,status,time_slot,classroom,
+    grade,subject,notes,course_status,teacher_salary,student_fee_mode
+    FROM lessons WHERE month_key = ? ORDER BY date, teacher_name, time_slot, sort_order, id`, [monthKey]);
   const lessonSqlMs = performance.now() - started;
-  const pricingLookups = feePricingLookups();
+  const pricingLookups = feePricingLookups(all, "", lessons);
+  const statuses = new Set(historicalCourseStatusValues());
   const lookupMs = performance.now() - started - lessonSqlMs;
   let pricingMs = 0;
   const details = [];
   for (const lesson of lessons) {
     const names = splitStudents(lesson.student_names);
     const studentCount = names.length;
-    const status = deriveStatus(lesson);
+    const status = deriveStatus(lesson, statuses);
+    const billable = status === "已上";
+    const studentsKey = pricingLookups.studentSets.get(lesson.student_names) ?? normalizedStudents(lesson.student_names);
+    pricingLookups.studentSets.set(lesson.student_names, studentsKey);
+    const weekday = weekdayCn(lesson.date);
     names.forEach((studentName, index) => {
       const priceStarted = performance.now();
       const price = unitPriceFor({
@@ -3591,23 +3652,17 @@ function buildFeeDetails(monthKey) {
         studentNames: lesson.student_names,
       }, pricingLookups);
       pricingMs += performance.now() - priceStarted;
-      const detail = {
-        status,
-        unit_price: price.unit_price,
-        price_source: price.source,
-      };
-      const billable = isBillableDetail(detail);
       details.push({
         id: `${lesson.id}:${index + 1}`,
         lesson_id: lesson.id,
         student_index: index + 1,
         student_name: studentName,
-        student_names: normalizedStudents(lesson.student_names),
+        student_names: studentsKey,
         teacher_name: lesson.teacher_name,
         date: lesson.date,
         lesson_status: lesson.lesson_status,
         status,
-        weekday: weekdayCn(lesson.date),
+        weekday,
         time_slot: lesson.time_slot,
         classroom: lesson.classroom,
         grade: lesson.grade,
@@ -3625,18 +3680,19 @@ function buildFeeDetails(monthKey) {
       });
     });
   }
-  if (process.env.FEE_DETAILS_PERF_DIAGNOSTICS === "1") console.info(`[fee-details-perf] ${JSON.stringify({ month: monthKey, rows: details.length, queries: 4, lessonSqlMs, lookupMs, pricingMs, totalMs: performance.now() - started })}`);
+  if (process.env.FEE_DETAILS_PERF_DIAGNOSTICS === "1") console.info(`[fee-details-perf] ${JSON.stringify({ month: monthKey, rows: details.length, queries: 5, lessonSqlMs, lookupMs, pricingMs, totalMs: performance.now() - started })}`);
   return details;
 }
 
-function feeDetails(monthKey) {
+function feeDetails(monthKey, studentName = "") {
   const key = text(monthKey);
   return cachedDerived(
     "feeDetails",
     key,
     `feeDetails month=${key}`,
     () => buildFeeDetails(key),
-    (rows) => markFeeDetails(rows, key),
+    (rows) => studentName ? rows : markFeeDetails(rows, key),
+    studentName ? (rows) => rows.filter(row => row.student_name === studentName) : undefined,
   );
 }
 
@@ -3683,7 +3739,10 @@ function studentAccountEventSortKey(event) {
 }
 
 function compareStudentAccountEvents(a, b) {
-  return studentAccountEventSortKey(a).localeCompare(studentAccountEventSortKey(b), "zh-Hans-CN");
+  // Events are local to one replay and never change while being sorted.
+  a.sortKey ??= studentAccountEventSortKey(a);
+  b.sortKey ??= studentAccountEventSortKey(b);
+  return a.sortKey.localeCompare(b.sortKey, "zh-Hans-CN");
 }
 
 const {
@@ -3898,7 +3957,7 @@ function previousCarryOverBalances(monthKey, cache = new Map()) {
     cache.set(monthKey, opening);
     return opening;
   }
-  const rows = studentSummary(feeDetails(fromMonth), fromMonth, true, cache);
+  const rows = studentSummary(null, fromMonth, true, cache);
   const balances = new Map(rows.filter(studentSummaryHasSignal).map((row) => [row.student_name, {
     month_key: fromMonth,
     actual_balance: num(row.actual_balance),
@@ -4036,13 +4095,15 @@ function buildStudentSummary(details, monthKey, includeInactive = false, carryOv
 }
 
 function studentSummary(details, monthKey, includeInactive = false, carryOverCache = new Map()) {
-  const canCache = Array.isArray(details) && details.__feeDetailsMonthKey === monthKey;
+  // A null input requests the full month lazily. A filtered list must never
+  // populate the monthly cache or receive a full-month answer.
+  const canCache = details === null || (Array.isArray(details) && details.__feeDetailsMonthKey === monthKey);
   if (!canCache) return buildStudentSummary(details, monthKey, includeInactive, carryOverCache);
   return cachedDerived(
     "studentSummary",
     cacheKey(monthKey, includeInactive ? "1" : "0"),
     `studentSummary month=${monthKey} includeInactive=${includeInactive ? 1 : 0}`,
-    () => buildStudentSummary(details, monthKey, includeInactive, carryOverCache),
+    () => buildStudentSummary(details ?? feeDetails(monthKey), monthKey, includeInactive, carryOverCache),
   );
 }
 
@@ -4071,7 +4132,7 @@ function buildStudentSummaryToDate(monthKey, includeInactive = false) {
   const carryOverCache = new Map();
 
   for (const itemMonth of months) {
-    const monthRows = studentSummary(feeDetails(itemMonth), itemMonth, true, carryOverCache);
+    const monthRows = studentSummary(null, itemMonth, true, carryOverCache);
     for (const row of monthRows) {
       if (!studentSummaryHasSignal(row)) continue;
       const profile = profiles.get(row.student_name) || {};
@@ -4409,7 +4470,7 @@ function usedLessonLookups() {
   };
   const lookups = Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, distinct(key, field)]));
   lookups.students = uniqueNames(all(`
-    SELECT student_names
+    SELECT DISTINCT student_names
     FROM lessons
     WHERE student_names IS NOT NULL AND TRIM(student_names) <> ''
   `).flatMap((row) => splitStudents(row.student_names)))
@@ -4554,7 +4615,7 @@ function carryOverRecordPatch(existing, fromMonth) {
 }
 
 function carryOverCandidates(fromMonth, includeZero = false) {
-  return studentSummary(feeDetails(fromMonth), fromMonth, true)
+  return studentSummary(null, fromMonth, true)
     .filter((row) => includeZero || num(row.actual_balance) !== 0 || num(row.gift_balance) !== 0);
 }
 
@@ -4975,14 +5036,15 @@ function operatingExpenseSummary(range) {
   return { rows, total, by_category: byCategory };
 }
 
-function rechargesInRange(range) {
+function rechargesInRange(range, studentName = "") {
   return all(`
     SELECT *, COALESCE(NULLIF(recharge_date, ''), month_key) AS event_date
     FROM recharge_records
     WHERE COALESCE(NULLIF(recharge_date, ''), month_key) >= ?
       AND COALESCE(NULLIF(recharge_date, ''), month_key) <= ?
       AND ${REAL_RECHARGE_SQL}
-  `, [range.start, range.end]);
+      ${studentName ? "AND student_name = ?" : ""}
+  `, studentName ? [range.start, range.end, studentName] : [range.start, range.end]);
 }
 
 function studentAccountRowsInRange(studentName, range) {
@@ -4990,15 +5052,15 @@ function studentAccountRowsInRange(studentName, range) {
   if (!name || !range) return { details: [], recharges: [] };
   const details = [];
   for (const monthKey of monthsCovered(range.start, range.end)) {
-    for (const detail of feeDetails(monthKey)) {
-      if (detail.student_name !== name || !detail.effective) continue;
+    for (const detail of feeDetails(monthKey, name)) {
+      if (!detail.effective) continue;
       const eventDate = studentAccountLessonDate(detail, monthKey);
       if (eventDate >= range.start && eventDate <= range.end) details.push(detail);
     }
   }
   return {
     details,
-    recharges: rechargesInRange(range).filter((row) => row.student_name === name),
+    recharges: rechargesInRange(range, name),
   };
 }
 
@@ -5027,15 +5089,19 @@ function buildStudentBalanceThroughDate(studentName, dateKeyValue) {
   const name = text(studentName);
   const dateKey = text(dateKeyValue);
   if (!name || !validDateKey(dateKey)) return { actual_balance: 0, gift_balance: 0 };
-  const opening = openingBalanceMap().get(name) || {};
+  const targetMonth = monthKeyFromDate(dateKey);
+  // Only a full month boundary is a valid checkpoint. Partial-month balances
+  // cannot replace the individual recharge batches used for FIFO consumption.
+  const priorKey = cacheKey(name, addDays(targetMonth, -1));
+  const previous = derivedCaches.studentBalanceThroughDate.get(priorKey);
+  const opening = previous || openingBalanceMap().get(name) || {};
   let actualBalance = moneyRound(opening.actual_balance);
   let giftBalance = moneyRound(opening.gift_balance);
   const earliest = earliestDataMonth();
   if (!earliest || dateKey < earliest) {
     return { actual_balance: actualBalance, gift_balance: giftBalance };
   }
-  const targetMonth = monthKeyFromDate(dateKey);
-  for (const monthKey of monthsCovered(earliest, dateKey)) {
+  for (const monthKey of monthsCovered(previous ? targetMonth : earliest, dateKey)) {
     const range = {
       start: monthKey,
       end: monthKey === targetMonth ? dateKey : monthEndKey(monthKey),
@@ -5179,7 +5245,19 @@ function financeBase(range) {
     "financeBase",
     cacheKey(range?.start, range?.end),
     `financeBase start=${range?.start || ""} end=${range?.end || ""}`,
-    () => buildFinanceBase(range),
+    () => {
+      const base = buildFinanceBase(range);
+      // Keep only aggregates. Retaining and cloning every lesson and account
+      // for each overlapping report and trend month dwarfs the final payload.
+      const gradeRevenue = {};
+      for (const detail of base.effective_details) {
+        const grade = detail.grade || "未填写";
+        const rev = moneyRound(detail.allocated_revenue ?? num(detail.unit_price));
+        gradeRevenue[grade] = moneyRound((gradeRevenue[grade] || 0) + rev);
+      }
+      return { overview_raw: base.overview_raw, data_quality: base.data_quality,
+        grade_revenue: gradeRevenue, sections: financeBreakdowns(base) };
+    },
   );
 }
 
@@ -5387,13 +5465,6 @@ function financeTrend6m(asOfDateKey = todayKey()) {
       + num(base.overview_raw.transport_cost)
       + num(base.overview_raw.operating_cost?.total);
 
-    const gradeRevenue = {};
-    for (const detail of base.effective_details) {
-      const grade = detail.grade || "未填写";
-      const rev = moneyRound(detail.allocated_revenue ?? num(detail.unit_price));
-      gradeRevenue[grade] = moneyRound((gradeRevenue[grade] || 0) + rev);
-    }
-
     rows.push({
       month,
       range,
@@ -5401,7 +5472,7 @@ function financeTrend6m(asOfDateKey = todayKey()) {
       total_cost: totalCost,
       gross_profit: base.overview_raw.gross_profit,
       gross_margin: base.overview_raw.gross_margin,
-      grade_revenue: gradeRevenue,
+      grade_revenue: base.grade_revenue,
     });
   }
   return rows;
@@ -5413,8 +5484,8 @@ function financeSummary(range) {
   const current = financeBase(currentRange);
   const previous = financeBase(previousRange);
   const overview = metricOverview(current.overview_raw, previous.overview_raw);
-  const sections = financeBreakdowns(current);
-  const previousSections = financeBreakdowns(previous);
+  const sections = current.sections;
+  const previousSections = previous.sections;
   const monthKey = monthKeyFromDate(currentRange.end);
   return {
     month_key: monthKey,
@@ -5987,7 +6058,7 @@ function internalAudit(monthKey, { log = true } = {}) {
     }
   }
 
-  const balanceRows = studentSummary(feeDetails(monthKey), monthKey, true);
+  const balanceRows = studentSummary(null, monthKey, true);
   for (const balanceIssue of studentBalanceInvariantIssues(balanceRows, monthKey)) {
     issues.push(auditIssue({
       severity: "CRITICAL",
@@ -6419,10 +6490,10 @@ function studentStatementData(studentName, range) {
   if (!name || !range) return null;
   const details = [];
   const monthRows = [];
-  const recharges = rechargesInRange(range).filter((row) => row.student_name === name);
-  for (const monthKey of monthsCovered(range.start, range.end)) {
-    const monthDetails = feeDetails(monthKey);
-    const studentDetails = monthDetails.filter((row) => row.student_name === name && row.date >= range.start && row.date <= range.end);
+  const recharges = rechargesInRange(range, name);
+  const months = monthsCovered(range.start, range.end);
+  for (const monthKey of months) {
+    const studentDetails = feeDetails(monthKey, name).filter((row) => row.date >= range.start && row.date <= range.end);
     details.push(...studentDetails);
     const effectiveDetails = studentDetails.filter((row) => row.effective);
     const monthRecharge = recharges.filter((row) => (row.event_date || row.month_key) >= monthKey && (row.event_date || row.month_key) <= monthEndKey(monthKey));
@@ -6430,8 +6501,8 @@ function studentStatementData(studentName, range) {
       start: range.start > monthKey ? range.start : monthKey,
       end: range.end < monthEndKey(monthKey) ? range.end : monthEndKey(monthKey),
     };
-    const monthAccount = calculateStudentAccountRange(name, overlap) || {};
     if (effectiveDetails.length || monthRecharge.length) {
+      const monthAccount = calculateStudentAccountRange(name, overlap) || {};
       monthRows.push({
         month_key: monthKey,
         lesson_count: num(monthAccount.lesson_count),
@@ -6446,9 +6517,9 @@ function studentStatementData(studentName, range) {
       });
     }
   }
-  const latestMonth = monthsCovered(range.start, range.end).filter((monthKey) => monthKey <= range.end).sort((a, b) => b.localeCompare(a))[0] || "";
+  const latestMonth = months.at(-1) || "";
   const latestSummary = latestMonth
-    ? studentSummary(feeDetails(latestMonth), latestMonth, true).find((row) => row.student_name === name)
+    ? studentSummary(null, latestMonth, true).find((row) => row.student_name === name)
     : null;
   if (!details.length && !recharges.length && !latestSummary) return null;
   const effectiveDetails = details.filter((row) => row.effective);
@@ -6560,18 +6631,12 @@ function studentPricingScopedLessons(rows, user) {
   return canonicalRole(user.role) === "teacher" ? scoped.filter(row => teachers.includes(row.teacher_name)) : scoped;
 }
 
-function studentPricingLessonMatches(rule, lesson, knownStatuses = new Set(historicalCourseStatusValues())) {
-  return deriveStatus(lesson, knownStatuses) === "已上"
-    && splitStudents(lesson.student_names).includes(text(rule.student_name))
-    && studentPricingRuleKey(rule) === studentPricingRuleKey({ ...lesson, student_name: rule.student_name });
-}
-
 function studentPricingRows(monthKey, metrics = null, user = null, scope = null) {
   const readRows = (sql, params = []) => {
     if (metrics) metrics.sql_queries += 1;
     return all(sql, params);
   };
-  const lessons = studentPricingScopedLessons(readRows("SELECT id, date, time_slot, teacher_name, course_type, classroom, month_key, grade, subject, student_names, status, lesson_status, course_status FROM lessons" + (scope ? " WHERE date>=? AND date<=?" : "") + " ORDER BY date, time_slot, id", scope ? [scope.start, scope.end] : []), user).filter(row => !scope || splitStudents(row.student_names).includes(scope.student));
+  const lessons = studentPricingScopedLessons(readRows("SELECT id, date, time_slot, teacher_name, course_type, classroom, month_key, grade, subject, student_names, student_fee_mode, status, lesson_status, course_status FROM lessons" + (scope ? " WHERE date>=? AND date<=?" : "") + " ORDER BY date, time_slot, id", scope ? [scope.start, scope.end] : []), user).filter(row => !scope || splitStudents(row.student_names).includes(scope.student));
   const names = scope ? [...new Set(lessons.flatMap(row => splitStudents(row.student_names)))] : [];
   const storedRules = readRows("SELECT * FROM student_pricing" + (scope ? ` WHERE student_name IN (${names.map(() => "?").join(",") || "NULL"})` : "") + " ORDER BY id", names);
   const { createdRules } = syncStudentPricingCandidatesFromLessons({ lessons, rules: storedRules });
@@ -6591,25 +6656,23 @@ function studentPricingRows(monthKey, metrics = null, user = null, scope = null)
     const effectiveStatus = deriveStatus(lesson, knownStatuses);
     const { students, normalized: normalizedStudentNames } = parseStudentSet(lesson.student_names);
     for (const studentName of students) {
-      const key = studentPricingRuleKey({
-        student_name: studentName,
-        grade: lesson.grade,
-        subject: lesson.subject,
-        student_names: normalizedStudentNames,
-      });
+      const key = studentPricingRuleKey({ student_name: studentName, grade: lesson.grade, subject: lesson.subject }, normalizedStudentNames);
       totalsByRule.set(key, (totalsByRule.get(key) || 0) + 1);
       if (effectiveStatus !== "已上") continue;
       if (!matchesByRule.has(key)) matchesByRule.set(key, []);
       matchesByRule.get(key).push({ ...lesson, effective_status: effectiveStatus, normalized_student_names: normalizedStudentNames, student_count: students.length });
     }
   }
-  const pricingLookups = feePricingLookups(readRows, scope?.student);
+  const pricingLookups = feePricingLookups(readRows, scope?.student, lessons);
   const rows = [...storedRules, ...createdRules].filter(isCompleteStudentPricingRule).filter(row => !scope || row.student_name === scope.student).filter(row => matchesByRule.has(studentPricingRuleKey(row))).map((row) => {
     const studentName = text(row.student_name);
     const grade = text(row.grade);
     const subject = text(row.subject);
     const studentNames = normalizedStudents(row.student_names);
-    const matches = (matchesByRule.get(studentPricingRuleKey(row)) || []).filter(lesson => studentPricingLessonMatches(row, lesson, knownStatuses));
+    // The index already restricts status and all four pricing fields. Keep
+    // the exact raw roster check for legacy names containing whitespace.
+    const key = studentPricingRuleKey(row, studentNames);
+    const matches = matchesByRule.get(key).filter(lesson => splitStudents(lesson.student_names).includes(studentName));
     const rulePrice = num(row.custom_price);
     const mismatchCount = rulePrice > 0
       ? matches.filter((lesson) => {
@@ -6634,7 +6697,7 @@ function studentPricingRows(monthKey, metrics = null, user = null, scope = null)
       current_month_lessons: matches.filter((lesson) => lesson.month_key === monthKey).length,
       total_lessons: matches.length,
       effective_lessons: matches.length,
-      all_lessons: totalsByRule.get(studentPricingRuleKey(row)) || 0,
+      all_lessons: totalsByRule.get(key) || 0,
       start_date: matches[0]?.date || "",
       end_date: matches.at(-1)?.date || "",
       course_types: SalaryWorkflow.courseTypes(matches),
@@ -6662,10 +6725,10 @@ function studentCourseDetailRow(row, student, statuses, lookups, user) {
 }
 
 function studentQueryCourseDetails(student, user, range) {
-  const statuses = new Set(historicalCourseStatusValues()), lookups = feePricingLookups(all,student);
-  return studentPricingScopedLessons(all("SELECT * FROM lessons WHERE date>=? AND date<=? ORDER BY date,time_slot,id",[range.start,range.end]),user)
-    .filter(row=>splitStudents(row.student_names).includes(student))
-    .map(row=>studentCourseDetailRow(row,student,statuses,lookups,user));
+  const lessons = studentPricingScopedLessons(all("SELECT * FROM lessons WHERE date>=? AND date<=? ORDER BY date,time_slot,id",[range.start,range.end]),user)
+    .filter(row=>splitStudents(row.student_names).includes(student));
+  const statuses = new Set(historicalCourseStatusValues()), lookups = feePricingLookups(all,student,lessons);
+  return lessons.map(row=>studentCourseDetailRow(row,student,statuses,lookups,user));
 }
 
 // One scoped read and one pricing snapshot serve every expanded group.
@@ -6674,8 +6737,8 @@ function studentRuleCourseDetails(rules, user, range = null, includeAll = false)
   if (!rules.length) return groups;
   const byKey = new Map(rules.map(rule => [studentPricingRuleKey(rule), rule]));
   const students = [...new Set(rules.map(rule => rule.student_name))];
-  const statuses = new Set(historicalCourseStatusValues()), lookups = feePricingLookups(all, students.length === 1 ? students[0] : "");
   const lessons = studentPricingScopedLessons(all("SELECT * FROM lessons" + (range ? " WHERE date>=? AND date<=?" : "") + " ORDER BY date,time_slot,id", range ? [range.start, range.end] : []), user);
+  const statuses = new Set(historicalCourseStatusValues()), lookups = feePricingLookups(all, students.length === 1 ? students[0] : "", lessons);
   for (const row of lessons) {
     const status = deriveStatus(row, statuses), names = splitStudents(row.student_names);
     if (!includeAll && status !== "已上") continue;
@@ -6871,10 +6934,10 @@ function applyStudentPricingRulesToDetails(items) {
   });
 }
 
-function bootstrapLookups(currentLessonLookups = usedLessonLookups()) {
+function bootstrapLookups(currentLessonLookups = usedLessonLookups(), settings = courseTypeSettings()) {
   return {
     course_type_grades: COURSE_TYPE_GRADES,
-    course_types: { junior: courseTypeOptions("初一", Object.fromEntries(all("SELECT key,value FROM settings").map(row => [row.key, row.value]))), senior: courseTypeOptions("高一", Object.fromEntries(all("SELECT key,value FROM settings").map(row => [row.key, row.value]))) },
+    course_types: { junior: courseTypeOptions("初一", settings), senior: courseTypeOptions("高一", settings) },
     lesson_status: LESSON_STATUS,
     course_status: COURSE_STATUS,
     status: CourseStatus.candidates([...courseStatusValues(), ...(currentLessonLookups.statuses || [])]),
@@ -6895,7 +6958,7 @@ function buildBootstrapLite(monthKey, includeInactive = false) {
   return {
     active_month_key: monthKey,
     settings,
-    lookups: bootstrapLookups(currentLessonLookups),
+    lookups: bootstrapLookups(currentLessonLookups, settings),
     teachers: teachersForMonth(monthKey, includeInactive),
     students: studentsForMonth(monthKey, includeInactive),
     used_lesson_lookups: currentLessonLookups,
@@ -6928,7 +6991,7 @@ function buildBootstrap(monthKey, includeInactive = false) {
   return {
     active_month_key: monthKey,
     settings,
-    lookups: bootstrapLookups(currentLessonLookups),
+    lookups: bootstrapLookups(currentLessonLookups, settings),
     teachers: teachersForMonth(monthKey, includeInactive),
     students: studentsForMonth(monthKey, includeInactive),
     used_lesson_lookups: currentLessonLookups,
@@ -6998,13 +7061,14 @@ function syncClassGroupsFromSources() {
   };
   withTransaction(() => {
     all(`
-      SELECT teacher_name, grade, subject, student_names, course_type
+      SELECT teacher_name, grade, subject, student_names, course_type, MIN(id) AS first_id
       FROM lessons
       WHERE TRIM(COALESCE(teacher_name, '')) <> ''
         AND TRIM(COALESCE(grade, '')) <> ''
         AND TRIM(COALESCE(subject, '')) <> ''
         AND TRIM(COALESCE(student_names, '')) <> ''
-      ORDER BY teacher_name, grade, subject, student_names, id
+      GROUP BY teacher_name, grade, subject, student_names
+      ORDER BY teacher_name, grade, subject, student_names
     `).forEach(feed);
     all(`
       SELECT teacher_name, grade, subject, student_names
@@ -7018,11 +7082,16 @@ function syncClassGroupsFromSources() {
   });
 }
 
-function classGroupCourseRows(user) {
-  let rows = all("SELECT * FROM lessons ORDER BY date,time_slot,id");
+function classGroupCourseRows(user, summary = false) {
+  // Include every field used by role prefilters. Details still receive the full row.
+  const fields = summary ? "id,teacher_name,grade,subject,student_names,course_type,date,classroom,notes,status,lesson_status,course_status" : "*";
+  let rows = all(`SELECT ${fields} FROM lessons ORDER BY date,time_slot,id`);
   if (user) {
     rows = filterLessonsByRolePrefilter(rows, user, "classGroups");
-    if (canonicalRole(user.role) === "teacher") rows = rows.filter(row => uniqueNames([...(user.bound_teacher_names || []), user.teacher_name]).includes(text(row.teacher_name)));
+    if (canonicalRole(user.role) === "teacher") {
+      const teachers = new Set(uniqueNames([...(user.bound_teacher_names || []), user.teacher_name]));
+      rows = rows.filter(row => teachers.has(text(row.teacher_name)));
+    }
   }
   return rows;
 }
@@ -7030,14 +7099,12 @@ function classGroupCourseRows(user) {
 function classGroupRows(user = null) {
   syncClassGroupsFromSources();
   const metadata = all("SELECT * FROM class_groups ORDER BY teacher,grade,subject,id");
-  const byIdentity = new Map(metadata.map(row => [classGroupLookupKey(row), row]));
+  const byIdentity = new Map(metadata.map(row => [SalaryWorkflow.classKey({ ...row, teacher_name: row.teacher, student_names: row.students_key || row.students_display }), row]));
   const groups = new Map();
-  for (const lesson of classGroupCourseRows(user)) {
-    const identity = classGroupIdentity(lesson);
-    if (!identity.teacher || !identity.grade || !identity.subject || !identity.students_key) continue;
-    const record = byIdentity.get(classGroupLookupKey(lesson));
-    if (!record) continue;
+  for (const lesson of classGroupCourseRows(user, true)) {
     const key = SalaryWorkflow.classKey(lesson);
+    const record = byIdentity.get(key);
+    if (!record || !text(record.teacher) || !text(record.grade) || !text(record.subject) || !text(record.students_key || record.students_display)) continue;
     if (!groups.has(key)) groups.set(key, { ...record, id: String(record.id), metadata_id: record.id, course_type: lesson.course_type, group_key: key, lesson_ids: [], course_count: 0 });
     const group = groups.get(key);
     SalaryWorkflow.addClassLesson(group, lesson);
@@ -8073,13 +8140,28 @@ function completeCourseNoticeObject(user, body) {
   return { ok: true, completed: count };
 }
 
+function acceptsGzip(req) {
+  return (req.headers["accept-encoding"] || "").split(",").some(token => {
+    const match = /^gzip(?:\s*;\s*q\s*=\s*([\d.]+))?$/i.exec(token.trim());
+    return match && Number(match[1] ?? 1) > 0;
+  });
+}
+
 function sendJson(res, data, status = 200) {
   const body = JSON.stringify(data);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(body),
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" };
+  const send = payload => {
+    res.writeHead(status, { ...headers, "content-length": Buffer.byteLength(payload) });
+    res.end(payload);
+  };
+  if (body.length < 200_000 || res.req.method !== "GET" || !acceptsGzip(res.req)) return send(body);
+  zlib.gzip(body, { level: 1 }, (error, compressed) => {
+    if (res.destroyed) return;
+    if (error) return send(body);
+    headers["content-encoding"] = "gzip";
+    headers.vary = "Accept-Encoding";
+    send(compressed);
   });
-  res.end(body);
 }
 
 function sendBuffer(res, buffer, contentType, filename) {
@@ -8105,6 +8187,7 @@ function sendFileDownload(res, filePath, contentType, filename) {
     "expires": "0",
   });
   const stream = fs.createReadStream(filePath);
+  res.once("close", () => stream.destroy());
   stream.on("error", () => { if (!res.destroyed) res.destroy(); });
   stream.pipe(res);
   return stream;
@@ -11873,9 +11956,14 @@ function courseTypeSettings() {
   return Object.fromEntries(all("SELECT key,value FROM settings WHERE key IN ('custom_course_types_junior','custom_course_types_senior')").map(row => [row.key, row.value]));
 }
 
-function courseTypeInferenceContext() {
+function courseTypeInferenceContext(target = null) {
   const settings = courseTypeSettings();
-  const rows = all("SELECT id,teacher_name,grade,subject,student_names,date,time_slot,course_type FROM lessons WHERE TRIM(COALESCE(course_type,''))<>''");
+  // A cheap necessary condition keeps legacy whitespace intact. The history
+  // index still checks exact normalized identities, including the full student set.
+  const filter = target ? "AND instr(teacher_name,?) AND instr(grade,?) AND instr(subject,?)" : "";
+  const params = target ? [target.teacher_name, target.grade, target.subject].map(text) : [];
+  const rows = all(`SELECT id,teacher_name,grade,subject,student_names,date,time_slot,course_type
+    FROM lessons WHERE course_type <> '' ${filter}`, params);
   return { settings, history: buildCourseTypeHistory(rows, settings) };
 }
 
@@ -11896,7 +11984,7 @@ function resolveCourseType(data, current = null, context = null) {
     if (!courseTypeOptions(data.grade, context?.settings || courseTypeSettings()).includes(value)) throw new Error("课程类型不属于当前年级的候选范围");
     return value;
   }
-  context ||= courseTypeInferenceContext();
+  context ||= courseTypeInferenceContext(data);
   return context.history({ ...data, id: current?.id }, current?.id)
     || defaultCourseType(data.grade, data.student_names || data.students_key);
 }
@@ -12128,13 +12216,16 @@ function createLessonsBatch(rows) {
   if (!items.length) return { error: "lessons required", status: 400 };
   if (items.length > 200) return { error: "single batch capped at 200 rows", status: 400 };
   const normalizedItems = [];
+  const ids = [...new Set(items.filter(item => item.source_id).map(item => Number(item.source_id)))];
+  const sources = new Map(ids.length ? all(`SELECT id,teacher_name,grade,subject,student_names,course_type,course_type_source
+    FROM lessons WHERE id IN (${ids.map(() => "?").join(",")})`, ids).map(row => [row.id, row]) : []);
   for (const item of items) {
     const normalized = normalizeLessonPersistenceInput(item);
     if (normalized.error) return { error: normalized.error, status: 400 };
     const nameError = teacherNameError(normalized.data.teacher_name);
     if (nameError) return { error: nameError, status: 400 };
     if (!validDateKey(text(normalized.data.date))) return { error: `目标日期无效：${text(normalized.data.date) || "空"}`, status: 400 };
-    const source = item.source_id ? get("SELECT * FROM lessons WHERE id=?", [Number(item.source_id)]) : null;
+    const source = sources.get(Number(item.source_id));
     if (text(item.course_type) && (!source || source.course_type !== item.course_type)) return { error: "复制只能保留原课程类型，人工修改请在班级管理操作", status: 400 };
     const preserve = Boolean(source && classGroupLookupKey(source) === classGroupLookupKey(normalized.data));
     normalizedItems.push({ data: { ...normalized.data, course_type: preserve ? source.course_type : "", course_type_source: preserve ? source.course_type_source : "auto" }, preserve });
@@ -13474,7 +13565,7 @@ async function handleApi(req, res, url) {
       if (dataJobRoute[2]) {
         const internal = manager.jobs.get(action);
         if (job.kind !== 'export' || job.status !== 'success' || !internal.artifact) return sendError(res, 409, '文件尚未生成');
-        return sendBuffer(res, await fs.promises.readFile(internal.artifact), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', job.result.filename);
+        return sendFileDownload(res, internal.artifact, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', job.result.filename);
       }
       return sendJson(res, job);
     }
@@ -13532,23 +13623,27 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/data-center/export.xlsx") {
     try {
       const includeOperationLogs = url.searchParams.get("include_operation_logs") !== "0";
-      db.exec("BEGIN");
-      let exported;
-      try { exported = buildFullDataBuffer(db, { appVersion: APP_VERSION, appGitCommit: APP_GIT_COMMIT, includeOperationLogs }); db.exec("COMMIT"); }
-      catch (error) { try { db.exec("ROLLBACK"); } catch {} throw error; }
-      const filename = fullDataFilename(exported.createdAt);
+      const { artifact, result } = await runDataRequest(user, "export", { includeOperationLogs });
+      const { filename, file_size } = result;
+      let buffer;
+      try { buffer = await fs.promises.readFile(artifact); }
+      finally { await fs.promises.rm(artifact, { force: true }); }
+      const current = currentUser(req);
+      if (current?.id !== user.id || !authorizeApi(current, req, url)) {
+        throw Object.assign(new Error("登录状态或导出权限已变化"), { code: "EXPORT_ACCESS_CHANGED" });
+      }
       writeOperationLog(user, {
         operation_type: "导出全量数据Excel",
         operation_content: `导出文件 ${filename}`,
         target_type: "full_data_export",
         target_id: "all",
-        details: { filename, file_size: exported.buffer.length, operation_logs_included: includeOperationLogs },
+        details: { filename, file_size, operation_logs_included: includeOperationLogs },
       }, req);
-      return sendBuffer(res, exported.buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename);
+      return sendBuffer(res, buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename);
     } catch (error) {
       console.error("full data Excel export failed", error.code || error.name || "error");
       writeOperationLog(user, { operation_type: "导出全量数据Excel", operation_content: "全量数据导出失败", target_type: "full_data_export", target_id: "all", result_status: "failure", details: { code: error.code || "FULL_EXCEL_EXPORT_FAILED" } }, req);
-      return sendDataPreflightFailure(res, error, `导出全量数据失败：${error.message || "未知错误"}`);
+      return sendDataPreflightFailure(res, error, `导出全量数据失败：${error.message || "未知错误"}`, error.code === "JOB_BUSY" ? 409 : error.code === "EXPORT_ACCESS_CHANGED" ? 403 : 500);
     }
   }
 
@@ -13757,12 +13852,13 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && url.pathname === "/api/data-center/backups") {
     try {
-      const settings = loadFullBackupSettings(dbPath); const result = await backupService().create({ trigger: "manual", retentionClass: "manual", createdByUserId: user.id, remoteEnabled: false, includeOperationLogs: settings.local_include_operation_logs });
+      const settings = loadFullBackupSettings(dbPath);
+      const { result } = await runDataRequest(user, "local-backup", { includeOperationLogs: settings.local_include_operation_logs });
       writeOperationLog(user, { operation_type: "创建全量数据备份", operation_content: `服务器备份成功：${result.record.filename}`, target_type: "backup_records", target_id: String(result.record.id), details: { id: result.record.id, backup_format: result.record.backup_format, sha256: result.record.sha256 } }, req);
       return sendJson(res, { ...result, record: dataCenterBackupDto(result.record, user), records: backupService().list().map(row => dataCenterBackupDto(row, user)) }, 201);
     } catch (error) {
       writeOperationLog(user, { operation_type: "创建全量数据备份", operation_content: "服务器备份失败", target_type: "backup_records", target_id: "manual", result_status: "failure", details: { code: error.code || "BACKUP_FAILED" } }, req);
-      return sendDataPreflightFailure(res, error, error.message || "备份失败", error.code === "BACKUP_ALREADY_RUNNING" ? 409 : 500);
+      return sendDataPreflightFailure(res, error, error.message || "备份失败", ["BACKUP_ALREADY_RUNNING", "JOB_BUSY"].includes(error.code) ? 409 : 500);
     }
   }
 
@@ -13789,8 +13885,11 @@ async function handleApi(req, res, url) {
 
   const dataBackupVerify = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)\/verify$/);
   if (req.method === "POST" && dataBackupVerify) {
-    try { const record = backupService().verify(Number(dataBackupVerify[1])); writeOperationLog(user, { operation_type: "验证全量数据备份", operation_content: `验证成功：${record.filename}`, target_type: "backup_records", target_id: String(record.id) }, req); return sendJson(res, { ok: true, record: dataCenterBackupDto(record, user) }); }
-    catch (error) { return sendError(res, 400, error.message || "验证失败"); }
+    try {
+      const { result: record } = await runDataRequest(user, "verify-backup", { backupId: Number(dataBackupVerify[1]) });
+      writeOperationLog(user, { operation_type: "验证全量数据备份", operation_content: `验证成功：${record.filename}`, target_type: "backup_records", target_id: String(record.id) }, req);
+      return sendJson(res, { ok: true, record: dataCenterBackupDto(record, user) });
+    } catch (error) { return sendError(res, error.code === "JOB_BUSY" ? 409 : 400, error.message || "验证失败"); }
   }
   const dataBackupMetadata = url.pathname.match(/^\/api\/data-center\/backups\/(\d+)$/);
   if (req.method === "PATCH" && dataBackupMetadata) {
@@ -15133,26 +15232,22 @@ async function handleApi(req, res, url) {
   sendError(res, 404, "API not found");
 }
 
-function serveStatic(req, res, url) {
-  if (url.pathname === "/salary-formula.js") {
-    const body = fs.readFileSync(path.join(__dirname, "domain", "salary_formula.js"));
-    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" });
-    return res.end(body);
-  }
-  if (url.pathname === "/vendor/pinyin-pro.js") {
-    const body = fs.readFileSync(require.resolve("pinyin-pro"));
-    res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "content-length": body.length, "cache-control": "public, max-age=86400" });
-    return res.end(body);
-  }
-  let filePath = url.pathname === "/" ? path.join(publicDir, "index.html") : path.join(publicDir, decodeURIComponent(url.pathname));
-  if (!filePath.startsWith(publicDir)) {
+const compressedAssets = new Map();
+const gzipAsset = require("node:util").promisify(zlib.gzip);
+async function serveStatic(req, res, url) {
+  let filePath = path.join(publicDir, decodeURIComponent(url.pathname));
+  if (filePath !== publicDir && !filePath.startsWith(publicDir + path.sep)) {
     res.writeHead(403);
     return res.end("Forbidden");
   }
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  if (url.pathname === "/salary-formula.js") filePath = path.join(__dirname, "domain", "salary_formula.js");
+  if (url.pathname === "/vendor/pinyin-pro.js") filePath = require.resolve("pinyin-pro");
+  let stat = await fs.promises.stat(filePath, { throwIfNoEntry: false });
+  if (!stat || stat.isDirectory()) {
     filePath = path.join(publicDir, "index.html");
+    stat = await fs.promises.stat(filePath);
   }
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = url.pathname === "/vendor/pinyin-pro.js" ? ".js" : path.extname(filePath).toLowerCase();
   const mime = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -15160,14 +15255,32 @@ function serveStatic(req, res, url) {
     ".json": "application/json; charset=utf-8",
     ".png": "image/png",
   }[ext] || "application/octet-stream";
-  const body = fs.readFileSync(filePath);
-  const headers = {
-    "content-type": mime,
-    "content-length": body.length,
-  };
-  if ([".html", ".css", ".js"].includes(ext)) {
+  const headers = { "content-type": mime };
+  let body;
+  if (ext === ".js" || ext === ".css") {
+    const tag = `W/"${stat.size}-${stat.mtimeMs}-${stat.ctimeMs}"`;
+    headers["cache-control"] = "no-cache";
+    headers.vary = "Accept-Encoding";
+    headers.etag = tag;
+    if (req.headers["if-none-match"] === tag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    if (stat.size >= 2048 && acceptsGzip(req)) {
+      let entry = compressedAssets.get(filePath);
+      if (entry?.tag !== tag) {
+        if (compressedAssets.size >= 40) compressedAssets.delete(compressedAssets.keys().next().value);
+        entry = { tag, body: fs.promises.readFile(filePath).then(bytes => gzipAsset(bytes, { level: 4 })) };
+        compressedAssets.set(filePath, entry);
+      }
+      try { body = await entry.body; headers["content-encoding"] = "gzip"; }
+      catch { compressedAssets.delete(filePath); }
+    }
+  } else if (ext === ".html") {
     headers["cache-control"] = "no-cache, no-store, must-revalidate";
   }
+  body ||= await fs.promises.readFile(filePath);
+  headers["content-length"] = body.length;
   res.writeHead(200, headers);
   res.end(body);
 }
@@ -15565,7 +15678,7 @@ const server = http.createServer(async (req, res) => {
     setSecurityHeaders(res);
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
-    return serveStatic(req, res, url);
+    return await serveStatic(req, res, url);
   } catch (error) {
     console.error(error);
     sendError(res, error.status || 500, error.message || "Internal server error");

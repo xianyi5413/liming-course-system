@@ -66,10 +66,11 @@ before(async () => {
   ])
     write("student", { name, grade, start_date: "2026-09-01" });
   write("rule", {
+    stage: "初中",
     effective_date: "2026-09-01",
     present: 5000,
     leave_fee: 2500,
-    absent: 5000,
+    absent: 0,
   });
   for (const [id, actual, gift] of [
     [1, 10000, 3000],
@@ -105,7 +106,7 @@ before(async () => {
       { student_id: 4, status: "不适用", version: 0 },
     ],
   });
-  write("student", { id: 1, name: "合成甲", grade: "初三", version: 1 });
+  write("student", { id: 1, name: "合成甲", grade: "初三", grade_effective_date: "2028-03-01", version: 1 });
   db.exec(
     "INSERT INTO tg_attendance(student_id,date,status,grade,rule_json,fee,pending,raw_status,source_cell) VALUES(1,'2026-09-06','未登记','初一','{}',0,1,'26','E13');INSERT INTO users(username,display_name,role,password_hash,readonly_override,permission_override_enabled) SELECT 'finance-readonly','合成只读','academic',password_hash,1,1 FROM users WHERE username='boss';INSERT INTO user_page_permissions(user_id,permission_key) SELECT id,'tgFinance' FROM users WHERE username='finance-readonly';INSERT INTO user_page_permissions(user_id,permission_key) SELECT id,'tgAttendance' FROM users WHERE username='finance-readonly'",
   );
@@ -135,7 +136,7 @@ before(async () => {
   cookie = await login("boss");
 });
 after(async () => {
-  if (server?.exitCode == null) {
+  if (server && server.exitCode == null) {
     const ended = new Promise((r) => server.once("exit", r));
     server.kill();
     await ended;

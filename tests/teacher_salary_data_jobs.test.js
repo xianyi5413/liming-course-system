@@ -141,7 +141,7 @@ test('data export jobs deduplicate, remain responsive, return real progress and 
   const response = await fetch(`http://127.0.0.1:${port}/api/data-center/jobs/${job.job_id}/download`, { headers: { cookie: ownerCookie } }); assert.equal(response.status, 200); assert.match(response.headers.get('cache-control'), /no-store/);
   const file = path.join(tempRoot, 'teacher-job.xlsx'); fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));
   const { verifyFullData, restoreFullData } = require('../src/excel/full_backup');
-  const verified = verifyFullData(file); assert.equal(verified.version, 7); assert.ok(verified.data.salary_tables.some(row => row.teacher_id === 9002));
+  const verified = verifyFullData(file); assert.equal(verified.version, 15); assert.ok(verified.data.salary_tables.some(row => row.teacher_id === 9002));
   const target = path.join(tempRoot, 'teacher-restore.sqlite');
   const init = spawnSync(process.execPath, [path.join(root, 'src/server.js'), '--init-db'], { env: { ...process.env, DATA_DIR: tempRoot, DB_PATH: target }, encoding: 'utf8', windowsHide: true }); assert.equal(init.status, 0, init.stderr);
   const restoreStages = [];
