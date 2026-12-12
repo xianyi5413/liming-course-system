@@ -114,6 +114,7 @@ const NAV_EXPANSION_MODE_KEY = "liming:nav-expansion-mode";
 // Session-scoped GET data is safe to reuse until a related write invalidates it.
 // `?perf=1` is deliberately opt-in so production consoles stay quiet.
 const REQUEST_CACHE_TTL = 5 * 60 * 1000;
+const REQUEST_CACHE_LIMIT = 48;
 const PERF_LOG = new URLSearchParams(window.location.search).get("perf") === "1";
 const RECHARGE_SOURCE_FILTER_KEY = "liming:recharge-source-filter";
 const FINANCE_RANGE_KEY = "liming:finance-range";
@@ -610,13 +611,12 @@ function isCacheableGetRequest(path, options = {}) {
 
 function invalidateRequestCache(prefixes = []) {
   requestCacheRevision += 1;
-  if (!prefixes.length) {
-    requestCache.clear();
-    return;
-  }
-  for (const key of requestCache.keys()) {
-    const path = key.slice(key.lastIndexOf("|") + 1);
-    if (prefixes.some((prefix) => path.startsWith(prefix))) requestCache.delete(key);
+  for (const cache of [requestCache, requestInflight]) {
+    if (!prefixes.length) cache.clear();
+    else for (const key of cache.keys()) {
+      const path = key.slice(key.lastIndexOf("|") + 1);
+      if (prefixes.some((prefix) => path.startsWith(prefix))) cache.delete(key);
+    }
   }
 }
 
@@ -676,6 +676,9 @@ async function request(path, options = {}) {
       throw error;
     }
     if (cacheable && cacheRevision === requestCacheRevision) {
+      const now = Date.now();
+      for (const [key, cached] of requestCache) if (cached.expiresAt <= now) requestCache.delete(key);
+      if (requestCache.size >= REQUEST_CACHE_LIMIT) requestCache.delete(requestCache.keys().next().value);
       requestCache.set(cacheKey, { data, expiresAt: Date.now() + REQUEST_CACHE_TTL });
     }
     if (method !== "GET") {
@@ -691,7 +694,7 @@ async function request(path, options = {}) {
   try {
     return await run;
   } finally {
-    if (cacheable) requestInflight.delete(cacheKey);
+    if (cacheable && requestInflight.get(cacheKey) === run) requestInflight.delete(cacheKey);
   }
 }
 
@@ -1652,7 +1655,7 @@ function viewNeedsFullBootstrap(viewKey = view) {
 
 function viewNeedsProfileTeachers(viewKey = view) {
   return [
-    "lessons", "weekMatrix", "courseNotice", "teacherCourseNotice",
+    "lessons",
     "teacherProfiles", "teacherDetail", "teacherSalary", "teacherTravelFees", "teacherSalaryRules", "classGroups", "userAdmin",
   ].includes(viewKey);
 }
@@ -1665,16 +1668,8 @@ function viewNeedsProfileStudents(viewKey = view) {
   ].includes(viewKey);
 }
 
-function viewNeedsLessonRange(viewKey = view) {
-  return ["lessons", "teacherDetail"].includes(viewKey);
-}
-
 function viewNeedsWeekLessons(viewKey = view) {
   return ["weekMatrix"].includes(viewKey);
-}
-
-function viewNeedsScheduleConflicts(viewKey = view) {
-  return ["lessons", "weekMatrix"].includes(viewKey);
 }
 
 function bootstrapQuery(lite = true) {
@@ -1713,19 +1708,27 @@ function primeSearchData() {
 }
 
 async function loadActiveViewData({ refreshGlobal = false, fullBootstrap = false, generation = loadGeneration } = {}) {
-  const stillCurrent = () => loadGeneration === generation;
+  const page = view, account = auth.user?.id;
+  const stillCurrent = () => loadGeneration === generation && page === view && account === auth.user?.id;
   const stageConflictsPromise = view === "studentProfiles" && canView("studentProfiles")
     ? refreshStudentGradeStageConflicts({ renderStatus: false, generation })
     : null;
 
-  const [teachersResult, studentsResult, teacherDetailTeachersResult] = await Promise.all([
+  // Matrix previews compute their own conflicts. Only inline lesson cells use the monthly report.
+  if (viewNeedsWeekLessons()) ensureMatrixRange();
+  const range = view === "lessons" ? lessonLoadRange() : viewNeedsWeekLessons() ? { ...matrixRange } : null;
+  const [teachersResult, studentsResult, teacherDetailTeachersResult, rangeResult, conflicts] = await Promise.all([
     viewNeedsProfileTeachers() && view !== "teacherDetail" ? request("/api/teachers") : null,
     viewNeedsProfileStudents() && canArea("students") ? request("/api/students") : null,
     view === "teacherDetail" ? request(SalaryUI.candidatesUrl(), { cache: false }) : null,
+    range?.start && range.end ? request(lessonsRangeUrl(range, page)) : null,
+    page === "lessons" ? request(`/api/schedule-conflicts?month=${encodeURIComponent(activeMonth)}${ignoreRoomOneConflict ? "&ignore_room_one=1" : ""}`)
+      .catch(() => ({ issues: [], counts: { teacher: 0, student: 0, classroom: 0, invalid_time: 0 } })) : null,
   ]);
   if (!stillCurrent()) return false;
   if (teachersResult) state.profile_teachers = teachersResult.teachers || [];
   if (studentsResult) state.profile_students = studentsResult.students || [];
+  if (conflicts) state.schedule_conflicts = conflicts;
   if (teacherDetailTeachersResult) {
     state.teacher_detail_teachers = teacherDetailTeachersResult.teachers || [];
     const candidateNames = new Set(state.teacher_detail_teachers.map((row) => row.name));
@@ -1736,34 +1739,26 @@ async function loadActiveViewData({ refreshGlobal = false, fullBootstrap = false
   if (stageConflictsPromise) await stageConflictsPromise;
   if (!stillCurrent()) return false;
 
-  if (viewNeedsLessonRange()) {
+  if (page === "lessons" && rangeResult) {
+    state.lessons = rangeResult.lessons || [];
+    state.lesson_loaded_range = range;
+  } else if (page === "teacherDetail") {
     const lessonRange = lessonLoadRange();
-    if (view === "teacherDetail" && !selectedTeacherDetail) {
+    if (!selectedTeacherDetail) {
       SalaryUI.setData(null);
       state.lessons = [];
       state.lesson_loaded_range = lessonRange || null;
     } else if (lessonRange) {
-      const lessonsResult = await request(
-        view === "teacherDetail" ? `/api/teacher-detail/workflow?${new URLSearchParams({ ...lessonRange, teacher: selectedTeacherDetail })}` : lessonsRangeUrl(lessonRange, lessonDataViewKey()),
-        view === "teacherDetail" ? { cache: false } : {},
-      );
+      const lessonsResult = await request(`/api/teacher-detail/workflow?${new URLSearchParams({ ...lessonRange, teacher: selectedTeacherDetail })}`, { cache: false });
       if (!stillCurrent()) return false;
       state.lessons = lessonsResult.lessons || [];
-      if (view === "teacherDetail") SalaryUI.setData(lessonsResult);
+      SalaryUI.setData(lessonsResult);
       state.lesson_loaded_range = lessonRange;
     }
   }
 
   if (viewNeedsWeekLessons()) {
-    ensureMatrixRange();
-    const matrixStart = matrixRange.start;
-    const matrixEnd = matrixRange.end;
-    if (matrixStart && matrixEnd) {
-      const weekViewKey = "weekMatrix";
-      const weekLessonsResult = await request(lessonsRangeUrl({ start: matrixStart, end: matrixEnd }, weekViewKey));
-      if (!stillCurrent()) return false;
-      state.week_lessons = weekLessonsResult.lessons || [];
-    }
+    if (rangeResult) state.week_lessons = rangeResult.lessons || [];
   } else if (!state.week_lessons?.length) {
     state.week_lessons = state.lessons || [];
   }
@@ -1774,33 +1769,39 @@ async function loadActiveViewData({ refreshGlobal = false, fullBootstrap = false
     dashboardParams.set("month", activeMonth || state.settings.month_key);
     dashboardParams.set("start", dashboardRange.start);
     dashboardParams.set("end", dashboardRange.end);
-    state.dashboard = canView("dashboard") ? await request(`/api/dashboard?${dashboardParams.toString()}`) : null;
+    const dashboard = canView("dashboard") ? await request(`/api/dashboard?${dashboardParams.toString()}`) : null;
     if (!stillCurrent()) return false;
+    state.dashboard = dashboard;
   }
 
   if (view === "finance") {
-    state.finance = canArea("finance") ? await request(`/api/finance-summary?${financeRangeQuery()}`) : null;
+    const finance = canArea("finance") ? await request(`/api/finance-summary?${financeRangeQuery()}`) : null;
     if (!stillCurrent()) return false;
+    state.finance = finance;
   }
 
   if (view === "recharges") {
-    state.recharges = canView("recharges") ? ((await request(`/api/recharges?month=${encodeURIComponent(activeMonth)}`)).recharges || []) : [];
+    const result = canView("recharges") ? await request(`/api/recharges?month=${encodeURIComponent(activeMonth)}`) : null;
     if (!stillCurrent()) return false;
+    state.recharges = result?.recharges || [];
   }
 
   if (view === "openingBalances") {
-    state.opening_balances = canView("openingBalances") ? ((await request("/api/opening-balances")).opening_balances || []) : [];
+    const result = canView("openingBalances") ? await request("/api/opening-balances") : null;
     if (!stillCurrent()) return false;
+    state.opening_balances = result?.opening_balances || [];
   }
 
   if (view === "classGroups") {
-    state.class_groups = canView("classGroups") ? ((await request("/api/class-groups")).class_groups || []) : [];
+    const result = canView("classGroups") ? await request("/api/class-groups") : null;
     if (!stillCurrent()) return false;
+    state.class_groups = result?.class_groups || [];
   }
 
   if (view === "teacherSalaryRules") {
-    state.teacher_salary_rules = canView("teacherSalaryRules") ? ((await request("/api/teacher-salary-rules")).rules || []) : [];
+    const result = canView("teacherSalaryRules") ? await request("/api/teacher-salary-rules") : null;
     if (!stillCurrent()) return false;
+    state.teacher_salary_rules = result?.rules || [];
   }
 
   if (view === "audit") {
@@ -1847,14 +1848,9 @@ async function loadActiveViewData({ refreshGlobal = false, fullBootstrap = false
     if (expenseFilter.end) expenseParams.set("end", expenseFilter.end);
     if (expenseFilter.category) expenseParams.set("category", expenseFilter.category);
     if (expenseFilter.q) expenseParams.set("q", expenseFilter.q);
-    state.expenses = canArea("expenses") ? ((await request(`/api/operating-expenses?${expenseParams.toString()}`)).expenses || []) : [];
+    const result = canArea("expenses") ? await request(`/api/operating-expenses?${expenseParams.toString()}`) : null;
     if (!stillCurrent()) return false;
-  }
-
-  if (viewNeedsScheduleConflicts()) {
-    state.schedule_conflicts = await request(`/api/schedule-conflicts?month=${encodeURIComponent(activeMonth)}${ignoreRoomOneConflict ? "&ignore_room_one=1" : ""}`)
-      .catch(() => ({ issues: [], counts: { teacher: 0, student: 0, classroom: 0, invalid_time: 0 } }));
-    if (!stillCurrent()) return false;
+    state.expenses = result?.expenses || [];
   }
 
   if (view === "studentQuery") {
@@ -1893,19 +1889,19 @@ async function load(options = {}) {
   if (!auth.user) return renderLogin();
   if (pendingBaiduOAuthNotice && canView("audit")) setActiveView("audit");
   if (!ensureAccessibleView()) return;
-  if (refreshGlobal || !months.length) {
-    months = await request("/api/months");
-    if (loadGeneration !== thisGeneration) return;
-  }
   const fullBootstrap = viewNeedsFullBootstrap();
   // Navigation retains the session bootstrap. View-specific endpoints below
   // own fresh data; login, refresh and explicit callers still reload it.
   const requestedFullKey = fullBootstrapCacheKey(activeMonth || previousState.active_month_key || previousState.settings?.month_key);
   const refreshBootstrap = refreshGlobal || !previousState.settings || options.refreshBootstrap === true
     || (fullBootstrap && previousState.full_bootstrap_key !== requestedFullKey);
+  const [monthList, bootstrapResult] = await Promise.all([
+    refreshGlobal || !months.length ? request("/api/months") : months,
+    refreshBootstrap ? request(`/api/bootstrap${bootstrapQuery(!fullBootstrap)}`) : null,
+  ]);
+  if (loadGeneration !== thisGeneration) return;
+  months = monthList;
   if (refreshBootstrap) {
-    const bootstrapResult = await request(`/api/bootstrap${bootstrapQuery(!fullBootstrap)}`);
-    if (loadGeneration !== thisGeneration) return;
     state = normalizeBootstrapState(
       bootstrapResult,
       previousState,
@@ -1950,11 +1946,13 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+const moneyFormatter = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 function money(value) {
-  return Number(value || 0).toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return moneyFormatter.format(Number(value || 0));
 }
 
 function moneyInput(value) {
@@ -1963,10 +1961,7 @@ function moneyInput(value) {
 }
 
 function money2(value) {
-  return Number(value || 0).toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return money(value);
 }
 
 function formatMoney(value) {
@@ -2657,9 +2652,25 @@ function normalizedTeacherSalaryStudentNames(value) {
   return uniqueSorted(splitStudents(value).map((name) => name.replace(/\s+/g, "")).filter(Boolean)).join("、");
 }
 
+// Profile edits replace their array. Discard the lookup with the old result.
+const profileNameIndexes = new WeakMap();
+function profileByName(rows, name, trim = false) {
+  if (!rows?.length) return null;
+  const key = value => trim ? String(value || "").trim() : String(value);
+  let index = profileNameIndexes.get(rows);
+  if (!index) {
+    index = new Map();
+    for (const row of rows) {
+      const id = key(row.name);
+      if (!index.has(id)) index.set(id, row);
+    }
+    profileNameIndexes.set(rows, index);
+  }
+  return index.get(key(name)) || null;
+}
+
 function teacherProfileForName(name) {
-  const teacherName = String(name || "").trim();
-  return (state?.profile_teachers || []).find((row) => String(row.name || "").trim() === teacherName) || null;
+  return profileByName(state?.profile_teachers, name, true);
 }
 
 function isActiveTeacherName(name) {
@@ -4294,31 +4305,39 @@ function normalizeNameList(value) {
   return uniqueSorted(raw);
 }
 
-function lessonRowsForOption(rows, filter, excludeField, options = {}) {
-  const optionFilter = { ...filter, [excludeField]: "" };
-  if (excludeField === "teacher") optionFilter.teacher_names = [];
-  if (excludeField === "student") optionFilter.student_names = [];
-  return rows.filter((row) => lessonMatchesFilter(row, optionFilter, options));
+function filterLessonRows(rows, filter, options = {}) {
+  const prepared = {
+    ...options,
+    teacherNames: normalizeNameList(filter.teacher_names || []),
+    studentNames: normalizeNameList(filter.student_names || []),
+  };
+  return rows.filter(row => lessonMatchesFilter(row, filter, prepared));
 }
 
-function dynamicLessonFilterOptions(rows, filter, options = {}) {
+function dynamicLessonFilterOptions(rows, filter, options = {}, matching = filterLessonRows(rows, filter, options)) {
+  // A facet excludes its own constraint. An unset field can reuse the visible results.
+  function candidates(field) {
+    const names = field + "_names";
+    if (!filter[field] && !filter[names]?.length) return matching;
+    return filterLessonRows(rows, { ...filter, [field]: "", [names]: [] }, options);
+  }
   return {
-    teachers: uniqueSorted(lessonRowsForOption(rows, filter, "teacher", options).map((row) => row.teacher_name)),
-    students: uniqueSorted(lessonRowsForOption(rows, filter, "student", options).flatMap((row) => splitStudents(row.student_names))),
-    statuses: uniqueSorted(lessonRowsForOption(rows, filter, "status", options).map((row) => rowStatus(row))),
-    times: uniqueSorted(lessonRowsForOption(rows, filter, "time_slot", options).map(row => row.time_slot)),
-    classrooms: uniqueSorted(lessonRowsForOption(rows, filter, "classroom", options).map((row) => row.classroom)),
-    grades: uniqueSorted(lessonRowsForOption(rows, filter, "grade", options).map((row) => row.grade)),
-    subjects: uniqueSorted(lessonRowsForOption(rows, filter, "subject", options).map((row) => row.subject)),
+    teachers: uniqueSorted(candidates("teacher").map(row => row.teacher_name)),
+    students: uniqueSorted(candidates("student").flatMap(row => splitStudents(row.student_names))),
+    statuses: uniqueSorted(candidates("status").map(row => rowStatus(row))),
+    times: uniqueSorted(candidates("time_slot").map(row => row.time_slot)),
+    classrooms: uniqueSorted(candidates("classroom").map(row => row.classroom)),
+    grades: uniqueSorted(candidates("grade").map(row => row.grade)),
+    subjects: uniqueSorted(candidates("subject").map(row => row.subject)),
   };
 }
 
 function lessonMatchesFilter(row, filter, options = {}) {
   const { includeDate = true, includeStatus = true, includeQuery = true } = options;
-  const teacherNames = normalizeNameList(filter.teacher_names || []);
+  const teacherNames = options.teacherNames || normalizeNameList(filter.teacher_names || []);
   if (teacherNames.length && !teacherNames.includes(String(row.teacher_name || "").trim())) return false;
   if (!teacherNames.length && filter.teacher && !textContains(row.teacher_name, filter.teacher)) return false;
-  const studentNames = normalizeNameList(filter.student_names || []);
+  const studentNames = options.studentNames || normalizeNameList(filter.student_names || []);
   if (studentNames.length && !splitStudents(row.student_names).some((name) => studentNames.includes(name))) return false;
   if (!studentNames.length && filter.student) {
     const needle = filter.student.toLowerCase();
@@ -4751,7 +4770,7 @@ const usageFilterOptions = [["current", "本月有课"], ["historical", "历史�
 
 function renderLessonFilterBar({ rows, filteredRows, compact = false }) {
   const matchOptions = compact ? { includeDate: false, includeStatus: false, includeQuery: false } : {};
-  const opts = dynamicLessonFilterOptions(rows, lessonFilter, matchOptions);
+  const opts = dynamicLessonFilterOptions(rows, lessonFilter, matchOptions, !compact && focusedLessonIds.length ? undefined : filteredRows);
   const teacherSelect = `
     <label class="filter-field">
       <span>老师</span>
@@ -4989,7 +5008,7 @@ function getSubjectColor(subject) {
 }
 
 function studentGradeForName(name, fallbackGrade = "") {
-  const profile = (state?.profile_students || []).find((row) => String(row.name) === String(name));
+  const profile = profileByName(state?.profile_students, name);
   return String(profile?.current_grade || profile?.grade || fallbackGrade || "").trim();
 }
 
@@ -5537,6 +5556,9 @@ function passwordEyeIcon(visible) {
 }
 
 function renderLogin(error = "") {
+  ++loadGeneration;
+  invalidateRequestCache();
+  clearStudentQueryCache();
   DataWorkflows.resetSession();
   SalaryUI.resetSession();
   ClassCourseUI.close();
@@ -5838,12 +5860,11 @@ function lessonDateRangeRows(rows = sortedLessons()) {
   return rows.filter((row) => row.date >= start && row.date <= end);
 }
 
-function visibleLessonRows() {
-  const allRows = lessonDateRangeRows();
+function visibleLessonRows(allRows = lessonDateRangeRows()) {
   const focusSet = new Set(focusedLessonIds.map(Number).filter(Boolean));
   return focusSet.size
     ? allRows.filter((row) => focusSet.has(Number(row.id)))
-    : allRows.filter((row) => lessonMatchesFilter(row, lessonFilter));
+    : filterLessonRows(allRows, lessonFilter);
 }
 
 function pruneSelectedLessons(rows = visibleLessonRows()) {
@@ -5931,8 +5952,7 @@ function applyLessonWarnings(lessonId, warnings) {       /* [约束5] 写入缓�
 }
 
 /* ── 局部 DOM 更新 ────────────────────────────────────────────────── */
-function updateLessonSummaryMetrics() {                  /* [B档] 更新概要网格中的行数/有效课程数 */
-  const rows = visibleLessonRows();
+function updateLessonSummaryMetrics(rows = visibleLessonRows()) {
   pruneSelectedLessons(rows);
   const stats = lessonStats(rows);
   const metricValues = document.querySelectorAll(".lesson-summary-grid .metric-value");
@@ -5944,10 +5964,9 @@ function updateLessonSummaryMetrics() {                  /* [B档] 更新概要�
   }
 }
 
-function reRenderLessonsTbody() {                        /* [B档] 只重绘 tbody，不动页面其余部分 */
+function reRenderLessonsTbody(rows = visibleLessonRows()) {
   const tbody = document.querySelector("#lessons-tbody");
   if (!tbody) return;
-  const rows = visibleLessonRows();
   pruneSelectedLessons(rows);
   const table = tbody.closest(".lesson-table");
   table?.classList.toggle("is-editing", scheduleMode);
@@ -5957,7 +5976,7 @@ function reRenderLessonsTbody() {                        /* [B档] 只重绘 tbo
   tbody.innerHTML = lessonRowsHtml(rows);
   const pagination = document.querySelector(".lesson-pagination");
   if (pagination) pagination.outerHTML = lessonPaginationHtml(rows);
-  applyLessonTableStudentColumnWidth(measureVisibleStudentColumnWidth(rows));
+  applyLessonTableStudentColumnWidth(rows);
   updateLessonSelectionControls(rows);
   cleanupCustomSelectPortals();
   if (scheduleMode) {
@@ -6031,16 +6050,15 @@ function updateLessonsViewDom({
   ensureLessonFilterDates();
   const scroll = captureLessonScroll();
   const allRows = lessonDateRangeRows();
-  const rows = visibleLessonRows();
+  const rows = visibleLessonRows(allRows);
   pruneSelectedLessons(rows);
   renderTopbar(`课程总表：${formatLessonDateRange()}`, "");
-  if (refreshSummary) updateLessonSummaryMetrics();
+  if (refreshSummary) updateLessonSummaryMetrics(rows);
   if (refreshFilter) updateLessonFilterRegion(rows, allRows);
   if (refreshToolbar) updateLessonToolbarRegion(rows);
-  if (refreshTable) reRenderLessonsTbody();
+  if (refreshTable) reRenderLessonsTbody(rows);
   else updateLessonSelectionControls(rows);
   if (refreshModals) updateLessonModalRegion(rows);
-  updateLessonConflictButton(rows);
   applyReadonlyUi();
   wireEvents();
   restoreLessonScroll(scroll);
@@ -6157,8 +6175,9 @@ async function handleLessonFieldChange(input) {          /* [约束2/3/4/5] 事�
       await refreshLessonConflicts();
 
       /* [约束1] tbody 局部重绘 */
-      reRenderLessonsTbody();
-      updateLessonSummaryMetrics();
+      const rows = visibleLessonRows();
+      reRenderLessonsTbody(rows);
+      updateLessonSummaryMetrics(rows);
       restoreLessonScroll(scroll);
       restoreLessonDrafts(drafts);
 
@@ -6385,9 +6404,11 @@ function measureLessonNoteWidth(rows = visibleLessonRows()) {
   return Math.min(480, Math.ceil(Math.max(96, ...rows.map(row => adaptiveTextWidthForData(String(row.notes || '').replace(/\n/g, ' '), font) + 36))));
 }
 
-function applyLessonTableStudentColumnWidth(width = measureVisibleStudentColumnWidth()) {
-  document.querySelector(".lesson-table")?.style.setProperty("--lesson-note-column-width", `${measureLessonNoteWidth()}px`);
-  document.querySelector(".lesson-table")?.style.setProperty("--lesson-student-column-width", `${width}px`);
+function applyLessonTableStudentColumnWidth(rows) {
+  const table = document.querySelector(".lesson-table");
+  const width = measureVisibleStudentColumnWidth(rows);
+  table?.style.setProperty("--lesson-note-column-width", `${measureLessonNoteWidth(rows)}px`);
+  table?.style.setProperty("--lesson-student-column-width", `${width}px`);
 }
 
 function validCourseTypeForGrade(grade, current = "") {
@@ -6627,8 +6648,9 @@ async function handleScheduleAddButton(button) {
     appendLessonToState(lesson);
     markLessonDerivedDataDirty();
     await refreshLessonConflicts();
-    reRenderLessonsTbody();
-    updateLessonSummaryMetrics();
+    const rows = visibleLessonRows();
+    reRenderLessonsTbody(rows);
+    updateLessonSummaryMetrics(rows);
     requestAnimationFrame(() => {
       const target = document.querySelector(`.lesson-field[data-id="${lesson.id}"][data-field="time_slot"]`)
         || document.querySelector(`.lesson-field[data-id="${lesson.id}"]`);
@@ -7391,7 +7413,7 @@ function weekCopyModal() {
 function renderLessons() {
   ensureLessonFilterDates();
   const allRows = lessonDateRangeRows();
-  const rows = visibleLessonRows();
+  const rows = visibleLessonRows(allRows);
   pruneSelectedLessons(rows);
   const stats = lessonStats(rows);
   const studentColumnWidth = measureVisibleStudentColumnWidth(rows);
@@ -7670,16 +7692,13 @@ function lessonCandidateSelectOptions({
 
 function lessonStudentPickerMarkup({
   selected = [],
-  values = [],
   fallbackGrade = "",
-  lessonId = "",
   className = "",
   toggleClass = "",
   hiddenClass = "",
   hiddenAttrs = "",
 } = {}) {
   const selectedNames = StudentDisplay.names(selected);
-  const candidateNames = optionValuesWithCurrent(values, selectedNames, true);
   return `
     <span class="multi-select schedule-student-popover ${escapeHtml(className)}" data-placeholder="选择学生" data-student-fallback-grade="${escapeHtml(fallbackGrade)}">
       <button class="multi-select-toggle lesson-schedule-student-field ${escapeHtml(toggleClass)}" type="button" aria-expanded="false" aria-label="编辑学生" title="编辑学生"><span class="lesson-student-badges schedule-student-badges">${selectedNames.map((name) => renderStudentBadge(name, { fallbackGrade })).join("") || renderMissingField("学生")}</span></button>
@@ -7687,12 +7706,10 @@ function lessonStudentPickerMarkup({
       <span class="multi-select-menu schedule-student-menu" role="dialog" aria-label="学生选择">
         <div class="lesson-student-picker-header">
           <div class="lesson-student-picker-search"><input class="multi-select-search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索在读学生"><button class="btn schedule-student-search-clear" type="button">清空</button></div>
-          <div class="schedule-student-stats">已选择 <b data-student-selected-count>${selectedNames.length}</b> 人 · 当前结果 <b data-student-result-count>${candidateNames.length}</b> 人</div>
+          <div class="schedule-student-stats">已选择 <b data-student-selected-count>${selectedNames.length}</b> 人 · 当前结果 <b data-student-result-count>0</b> 人</div>
         </div>
-        <div class="schedule-student-selected" data-student-selected-list ${selectedNames.length ? "" : "hidden"}>${selectedNames.map((name) => renderStudentBadge(name, { fallbackGrade, removable: true, lessonId })).join("")}</div>
-        <div class="schedule-student-options lesson-student-picker-list">
-          ${candidateNames.map((name) => `<button class="multi-select-option ${selectedNames.includes(name) ? "selected" : ""}" type="button" data-value="${escapeHtml(name)}" title="${escapeHtml(name)}"><span class="multi-select-check">${selectedNames.includes(name) ? "✓" : ""}</span>${renderStudentBadge(name, { fallbackGrade })}</button>`).join("") || `<span class="multi-select-empty">暂无在读学生</span>`}
-        </div>
+        <div class="schedule-student-selected" data-student-selected-list hidden></div>
+        <div class="schedule-student-options lesson-student-picker-list"></div>
         <div class="lesson-student-picker-add"><textarea class="control schedule-student-new-names" rows="2" placeholder="新增学生：用逗号、顿号、空格或换行分隔"></textarea></div>
         <div class="schedule-student-actions lesson-student-picker-footer"><button class="btn schedule-student-cancel" type="button">取消</button><button class="btn primary schedule-student-confirm" type="button">确认</button></div>
       </span>
@@ -7700,15 +7717,11 @@ function lessonStudentPickerMarkup({
 }
 
 function lessonScheduleStudentCell(row) {
-  const selected = StudentDisplay.names(splitStudents(row.student_names));
-  const values = getActiveStudentOptions(selected, { includeCurrent: true });
   return `
     <td class="col-students lesson-schedule-students">
       ${lessonStudentPickerMarkup({
-        selected,
-        values,
+        selected: splitStudents(row.student_names),
         fallbackGrade: row.grade || "",
-        lessonId: row.id,
         hiddenClass: "lesson-field",
         hiddenAttrs: `data-id="${escapeHtml(String(row.id))}" data-field="student_names"`,
       })}
@@ -7748,8 +7761,7 @@ function bindScheduleStudentPopover(select) {
   if (!select || select.dataset.studentPopoverBound === "true") return;
   select.dataset.studentPopoverBound = "true";
   const hidden = select.querySelector(".multi-select-value");
-  select._studentDraft = StudentDisplay.names(hidden?.value || "");
-  select._studentCandidates = getActiveStudentOptions(select._studentDraft, { includeCurrent: true });
+  // Only the open picker needs the full roster and its buttons.
   select._studentSync = () => renderLessonStudentCandidateList(select, select._studentDraft || []);
   select._studentClose = () => {
     const menu = multiSelectMenuFor(select);
@@ -7757,8 +7769,9 @@ function bindScheduleStudentPopover(select) {
     const newNames = menu?.querySelector(".schedule-student-new-names");
     if (search) search.value = "";
     if (newNames) newNames.value = "";
-    select._studentDraft = StudentDisplay.names(hidden?.value || "");
-    select._studentSync();
+    select._studentDraft = select._studentCandidates = null;
+    menu?.querySelector(".lesson-student-picker-list")?.replaceChildren();
+    menu?.querySelector("[data-student-selected-list]")?.replaceChildren();
     closeMultiSelectMenu(select);
   };
   select._studentConfirm = () => {
@@ -7767,7 +7780,6 @@ function bindScheduleStudentPopover(select) {
     const added = parseLessonCreateStudents(newNames?.value || "");
     const next = StudentDisplay.names([...(select._studentDraft || []), ...added]);
     select._studentDraft = next;
-    select._studentCandidates = getActiveStudentOptions(next, { includeCurrent: true });
     if (newNames) newNames.value = "";
     if (hidden) {
       hidden.value = normalizeLessonStudentNames(next.join("、"));
@@ -7775,7 +7787,6 @@ function bindScheduleStudentPopover(select) {
     }
     select._studentClose();
   };
-  select._studentSync();
 }
 
 function scheduleConflictLessonDetail(row) {
@@ -7827,7 +7838,8 @@ function localScheduleConflicts(rows) {
       });
       continue;
     }
-    parsed.push({ row, ...range, students: splitStudents(row.student_names), studentSet: new Set(splitStudents(row.student_names)) });
+    const students = splitStudents(row.student_names);
+    parsed.push({ row, ...range, students, studentSet: new Set(students), room: normalizeRoom(row.classroom) });
   }
   const byDate = new Map();
   for (const item of parsed) {
@@ -7841,9 +7853,12 @@ function localScheduleConflicts(rows) {
       const b = dayRows[j];
       if (!(a.start < b.end && b.start < a.end)) continue;
       const sharedStudents = a.students.filter(name => b.studentSet.has(name));
+      const teacherConflict = a.row.teacher_name && a.row.teacher_name === b.row.teacher_name;
+      const roomConflict = a.room && a.room === b.room;
+      if (!teacherConflict && !roomConflict && !sharedStudents.length) continue;
       const lessonIds = [a.row.id, b.row.id].map(Number).filter(Boolean);
       const lessonDetails = [scheduleConflictLessonDetail(a.row), scheduleConflictLessonDetail(b.row)];
-      if (a.row.teacher_name && a.row.teacher_name === b.row.teacher_name) {
+      if (teacherConflict) {
         pushIssue({
           type: "teacher",
           date: a.row.date,
@@ -7854,16 +7869,14 @@ function localScheduleConflicts(rows) {
           lesson_details: lessonDetails,
         });
       }
-      const roomA = normalizeRoom(a.row.classroom);
-      const roomB = normalizeRoom(b.row.classroom);
-      if (roomA && roomA === roomB) {
+      if (roomConflict) {
         pushIssue({
           type: "classroom",
           date: a.row.date,
           time_slot: `${a.row.time_slot} / ${b.row.time_slot}`,
-          entity: roomA,
+          entity: a.room,
           lesson_ids: lessonIds,
-          message: `${roomA} 在重叠时间段被重复占用`,
+          message: `${a.room} 在重叠时间段被重复占用`,
           lesson_details: lessonDetails,
         });
       }
@@ -8182,9 +8195,7 @@ function lessonConflictEditModal() {
   const students = normalizeNameList(splitStudents(draft.student_names));
   const studentSelector = lessonStudentPickerMarkup({
     selected: students,
-    values: getActiveStudentOptions(students, { includeCurrent: true }),
     fallbackGrade: draft.grade || "",
-    lessonId: draft.id,
     className: "conflict-student-popover",
     toggleClass: "conflict-edit-student-toggle",
     hiddenClass: "conflict-edit-students",
@@ -8467,8 +8478,7 @@ function weekViewData({ customRange = false } = {}) {
     };
   const weekRows = sortLessons(state.week_lessons || state.lessons || [])
     .filter((row) => range.includes(row.date));
-  const rows = weekRows
-    .filter((row) => lessonMatchesFilter(row, lessonFilter, { includeDate: false, includeStatus: false, includeQuery: false }))
+  const rows = filterLessonRows(weekRows, lessonFilter, { includeDate: false, includeStatus: false, includeQuery: false })
     .sort((a, b) => `${a.date || ""} ${a.teacher_name || ""} ${a.time_slot || ""}`.localeCompare(`${b.date || ""} ${b.teacher_name || ""} ${b.time_slot || ""}`, "zh-Hans-CN"));
   const conflicts = [];
   return { ranges, range, weekRows, rows, conflicts };
@@ -12062,7 +12072,7 @@ function renderProfileDirectory(kind = profileTab) {
   const allVisibleStudentsSelected = !isTeacher && rows.length > 0 && selectedStudentVisibleCount === rows.length;
   const statusValues = isTeacher ? ["在职", "离职", "暂停"] : studentStatusOptions;
   renderTopbar(isTeacher ? "老师档案" : "学生档案", `${rows.length} 条`, historyToggleAction());
-  const teacherTable = `
+  const teacherTable = !isTeacher ? "" : `
     <table class="profile-table teacher-profile-table uniform-table nowrap-table" data-adaptive-table="true" data-adaptive-natural="true">
       <colgroup><col data-column-type="select">${rowIndexColumn()}<col data-column-type="name" data-min-width="0"><col data-column-type="phone" data-min-width="0"><col data-column-type="status"><col data-column-type="date"><col data-column-type="date"><col data-column-type="note"></colgroup>
       <thead><tr><th class="select-col"><input class="teacher-profile-select-all" type="checkbox" ${allVisibleTeachersSelected ? "checked" : ""} ${rows.length ? "" : "disabled"} aria-label="全选当前老师档案"></th>${rowIndexHeader()}<th>姓名</th><th>电话</th><th>状态</th><th>入职日期</th><th>离职日期</th><th class="wide profile-notes-col">备注</th></tr></thead>
@@ -12082,7 +12092,7 @@ function renderProfileDirectory(kind = profileTab) {
       </tbody>
     </table>
   `;
-  const studentTable = `
+  const studentTable = isTeacher ? "" : `
     <table class="profile-table student-profile-table uniform-table nowrap-table" data-adaptive-table="true" data-adaptive-natural="true">
       <colgroup>
         <col class="student-profile-col-select" data-column-type="select">${rowIndexColumn()}
@@ -13000,7 +13010,7 @@ function buildCourseNoticeScreenshotModel(item, mode = "parent", title = mode ==
 }
 
 function renderCourseNoticePreview(item, mode = "parent", title = "课程通知") {
-  const { rows, columns } = buildCourseNoticeScreenshotModel(item, mode, title);
+  const { rows, columns, cells } = buildCourseNoticeScreenshotModel(item, mode, title);
   const identityMarkup = courseNoticeIdentityMarkup(item, mode, { includeRecipientSummary: false });
   return `
     <div class="notice-shot-preview" data-shot-key="${escapeHtml(item.send_object_key)}">
@@ -13016,9 +13026,9 @@ function renderCourseNoticePreview(item, mode = "parent", title = "课程通知"
             </tr>
           </thead>
           <tbody>
-            ${rows.map((lesson) => `
+            ${rows.map((lesson, rowIndex) => `
               <tr>
-                ${columns.map(([key]) => `<td>${courseNoticeCellMarkup(lesson, key, mode)}</td>`).join("")}
+                ${columns.map(([key], index) => `<td>${courseNoticeCellMarkup(lesson, key, mode, cells[rowIndex][index])}</td>`).join("")}
               </tr>
             `).join("")}
           </tbody>
@@ -13040,9 +13050,9 @@ function courseNoticeCellValue(row = {}, key = "", mode = "parent") {
   return row[key] || "";
 }
 
-function courseNoticeCellBadges(row = {}, key = "", mode = "parent") {
+function courseNoticeCellBadges(row = {}, key = "", mode = "parent", cellValue = courseNoticeCellValue(row, key, mode)) {
   if (key === "student_names" && courseNoticeHidesStudentNames(row, mode)) return [];
-  const value = String(courseNoticeCellValue(row, key, mode) || "").trim();
+  const value = String(cellValue || "").trim();
   if (!value) return [];
   if (key === "status") return [{ type: "status", label: value }];
   if (key === "grade") return [{ type: "grade", label: value }];
@@ -13051,9 +13061,9 @@ function courseNoticeCellBadges(row = {}, key = "", mode = "parent") {
   return [];
 }
 
-function courseNoticeCellMarkup(row = {}, key = "", mode = "parent") {
-  const badges = courseNoticeCellBadges(row, key, mode);
-  if (!badges.length) return escapeHtml(courseNoticeCellValue(row, key, mode));
+function courseNoticeCellMarkup(row = {}, key = "", mode = "parent", cellValue = courseNoticeCellValue(row, key, mode)) {
+  const badges = courseNoticeCellBadges(row, key, mode, cellValue);
+  if (!badges.length) return escapeHtml(cellValue);
   return `<span class="entity-badge-list">${badges.map((badge) => renderEntityBadge(badge.type, badge.label, { fallbackGrade: row.grade })).join("")}</span>`;
 }
 
@@ -13728,12 +13738,13 @@ function courseNoticeCanvas(item, mode = "parent", title = mode === "teacher" ? 
   const outerPadding = 30;
   const titleHeight = 54;
   const identityRowHeight = 34;
-  const colWidths = columns.map(([key, label]) => {
+  const cellBadges = rows.map((row, i) => columns.map(([key], j) => courseNoticeCellBadges(row, key, mode, model.cells[i][j])));
+  const colWidths = columns.map(([, label], index) => {
     const maxText = Math.max(
       ctx.measureText(label).width,
-      ...rows.map((row) => {
-        const badges = courseNoticeCellBadges(row, key, mode);
-        return badges.length ? courseNoticeCanvasBadgeWidth(ctx, badges) : ctx.measureText(String(courseNoticeCellValue(row, key, mode))).width;
+      ...cellBadges.map((row, i) => {
+        const badges = row[index];
+        return badges.length ? courseNoticeCanvasBadgeWidth(ctx, badges) : ctx.measureText(String(model.cells[i][index])).width;
       }),
     );
     return Math.ceil(Math.max(82, maxText + paddingX * 2));
@@ -13811,12 +13822,12 @@ function courseNoticeCanvas(item, mode = "parent", title = mode === "teacher" ? 
       ctx.fillRect(x, y, colWidths[index], rowHeight);
       ctx.strokeStyle = colors.line;
       ctx.strokeRect(x, y, colWidths[index], rowHeight);
-      const badges = courseNoticeCellBadges(row, key, mode);
+      const badges = cellBadges[rowIndex][index];
       if (badges.length) {
         drawCourseNoticeCanvasBadges(ctx, badges, row, x, y, colWidths[index], rowHeight);
       } else {
         ctx.fillStyle = colors.title;
-        const value = String(courseNoticeCellValue(row, key, mode));
+        const value = String(model.cells[rowIndex][index]);
         ctx.fillText(value, x + colWidths[index] / 2, y + rowHeight / 2);
       }
       x += colWidths[index];
@@ -15311,6 +15322,7 @@ function wireEvents() {
             select._studentClose?.();
           } else {
             select._studentDraft = StudentDisplay.names(select.querySelector(".multi-select-value")?.value || "");
+            select._studentCandidates = getActiveStudentOptions(select._studentDraft, { includeCurrent: true });
             const search = menu?.querySelector(".multi-select-search");
             if (search) search.value = "";
             select.classList.add("open");
@@ -18127,15 +18139,16 @@ function wireEvents() {
       const focus = focused ? { id: focused.dataset.id, field: focused.dataset.field } : null;
       const drafts = captureLessonDrafts();
       scheduleMode = !scheduleMode;
+      const rows = visibleLessonRows();
       logClientOperation(scheduleMode ? "schedule_mode_start" : "schedule_mode_end", {
-        content: `${scheduleMode ? "开始" : "结束"}排课：当前筛选 ${visibleLessonRows().length} 节课程`,
+        content: `${scheduleMode ? "开始" : "结束"}排课：当前筛选 ${rows.length} 节课程`,
         target_type: "lessons",
         target_id: activeMonth || "",
-        details: { month_key: activeMonth, visible_lessons: visibleLessonRows().length, start: lessonFilter.start_date || "", end: lessonFilter.end_date || "" },
+        details: { month_key: activeMonth, visible_lessons: rows.length, start: lessonFilter.start_date || "", end: lessonFilter.end_date || "" },
       });
       button.classList.toggle("primary", scheduleMode);
       button.textContent = scheduleMode ? "结束排课" : "开始排课";
-      reRenderLessonsTbody();
+      reRenderLessonsTbody(rows);
       restoreLessonScroll(scroll);
       restoreLessonDrafts(drafts);
       if (focus?.id && focus?.field) requestAnimationFrame(() => {

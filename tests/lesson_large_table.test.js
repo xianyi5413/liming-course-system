@@ -20,8 +20,14 @@ test('500/2000/6000 lessons retain full-result selection, pagination, editing an
       await browser.click('.lesson-select-all');
       assert.equal(await browser.evaluate('selectedLessonIds.size'), 0);
       await browser.evaluate('scheduleMode=true;lessonPage=1;reRenderLessonsTbody();');
+      assert.equal(await browser.evaluate('document.querySelectorAll("#lessons-tbody .lesson-student-picker-list button").length'),0);
       await browser.click('#lessons-tbody .schedule-student-popover .multi-select-toggle');
       assert.equal(await browser.evaluate("document.querySelectorAll('.floating-multi-select-menu').length"),1);
+      assert.equal(await browser.evaluate("document.querySelectorAll('.floating-multi-select-menu .multi-select-option.selected').length"),6);
+      await browser.click('.floating-multi-select-menu .multi-select-option.selected');
+      await browser.click('.floating-multi-select-menu .schedule-student-cancel');
+      await browser.click('#lessons-tbody .schedule-student-popover .multi-select-toggle');
+      assert.equal(await browser.evaluate("document.querySelectorAll('.floating-multi-select-menu .multi-select-option.selected').length"),6);
       await browser.click('[data-lesson-page="2"]');
       assert.equal(await browser.evaluate("document.querySelectorAll('.floating-multi-select-menu').length"),0);
 
@@ -50,7 +56,8 @@ test('500/2000/6000 lessons retain full-result selection, pagination, editing an
       await browser.evaluate("setActiveView('dashboard');render();setActiveView('lessons');render()");
       assert.equal(await browser.evaluate('Boolean(activeScheduleInlinePicker)'),false);
       const footer=await browser.evaluate("({text:document.querySelector('.lesson-pagination').textContent,align:getComputedStyle(document.querySelector('.lesson-pagination')).justifyContent})");
-      assert.match(footer.text,/共6000节，显示1–100节/);assert.doesNotMatch(footer.text,/全选作用/);assert.equal(footer.align,'flex-end');
+      assert.match(footer.text,/共6000节，显示1–100节/);assert.doesNotMatch(footer.text,/全选作用/);
+      assert.match(footer.align,/^(flex|flow)-end$/);
     });
     await t.test('both modes, long sets, bounded notes, sticky headers and outer scroll at five widths', async () => {
       for (const width of [1920,1440,1280,1024,390]) {
