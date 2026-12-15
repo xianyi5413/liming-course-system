@@ -157,6 +157,25 @@ test('Chromium shared dialogs center at five widths, preserve full content and t
     for(const page of ['teacherDetail','classGroups']) {
       await browser.evaluate("setActiveView('"+page+"');load({refreshGlobal:false})");await browser.waitFor(page==='teacherDetail'?"!!document.querySelector('[data-salary-class]')":"!!document.querySelector('.class-group-row')");
       const types=await browser.evaluate("(()=>{const table=document.querySelector('.teacher-class-summary-table,.class-group-table');applyAdaptiveTableColumns({table});const cell=table.querySelector('tbody tr').cells[4];return {types:[...cell.querySelectorAll('.status-badge')].map(x=>x.textContent),clipped:cell.scrollWidth>cell.clientWidth+1}})()");assert.deepEqual(types.types,['1V1','1V2','1V3','小班课']);assert.equal(types.clipped,false,JSON.stringify(types));
+      if (page === 'classGroups') {
+        assert.equal(await browser.evaluate("document.querySelectorAll('.class-group-field').length"), 0);
+        await browser.click('.class-name-cell');
+        const saved = await browser.evaluate(`(() => {
+          const input = document.activeElement;
+          if (!input.matches('.class-group-field')) throw Error(input.tagName + ' ' + document.querySelector('.class-name-cell').outerHTML);
+          const previous = input.value;
+          input.value = '合成班级 <测试>';
+          input.dispatchEvent(new Event('change', {bubbles:true}));
+          return {id: Number(input.dataset.id), previous};
+        })()`);
+        await browser.waitFor("!document.querySelector('.class-group-field').disabled");
+        const getName = async () => (await api('/api/class-groups')).payload.class_groups.find(row => (row.metadata_id || row.id) === saved.id).class_name;
+        assert.equal(await getName(), '合成班级 <测试>');
+        await browser.evaluate(`document.activeElement.blur(); document.querySelector('.class-group-field').value = ${JSON.stringify(saved.previous)}; document.querySelector('.class-group-field').dispatchEvent(new Event('change', {bubbles:true}))`);
+        await browser.waitFor("!document.querySelector('.class-group-field').disabled");
+        assert.equal(await getName(), saved.previous);
+        assert.equal(await browser.evaluate("!!document.querySelector('.course-details-table')"), false);
+      }
       await browser.click(page==='teacherDetail'?'[data-salary-class]':'.class-group-row td:nth-child(2)');await browser.waitFor("!!document.querySelector('.course-details-table')");
       for(const width of [1920,1440,1280,1024,390]) {
         await browser.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});

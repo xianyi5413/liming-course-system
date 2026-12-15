@@ -3580,11 +3580,14 @@ function applyAdaptiveTableColumns({ table, flexibleColumn = null } = {}) {
   const columns = [...table.querySelectorAll(":scope > colgroup > col")];
   if (!headerCells.length || columns.length !== headerCells.length) return [];
 
+  const classes = table.classList.contains("class-group-table");
   table.classList.add("adaptive-table");
-  table.style.tableLayout = "auto";
-  table.style.width = "max-content";
-  table.style.minWidth = "0";
-  columns.forEach((column) => { column.style.width = "auto"; });
+  if (!classes) {
+    table.style.tableLayout = "auto";
+    table.style.width = "max-content";
+    table.style.minWidth = "0";
+    columns.forEach((column) => { column.style.width = "auto"; });
+  }
 
   const definitions = columns.map((column, index) => adaptiveColumnDefinition(column, headerCells[index]));
   if (table.dataset.adaptiveSource === "student-pricing") {
@@ -3592,19 +3595,23 @@ function applyAdaptiveTableColumns({ table, flexibleColumn = null } = {}) {
   }
   const started = performance.now();
   const bodyRows = [...table.querySelectorAll(":scope > tbody > tr")];
-  const classes = table.classList.contains("class-group-table");
   const tableStyle = getComputedStyle(table);
   const measureFont = tableStyle.font || `${tableStyle.fontWeight} ${tableStyle.fontSize} ${tableStyle.fontFamily}`;
   const widths = headerCells.map((header, index) => {
     const definition = definitions[index];
     const headerLines = header.querySelector(".salary-rule-heading") ? [...header.querySelector(".salary-rule-heading").children].map(node => node.textContent) : [...header.childNodes].map(node => node.nodeName === "BR" ? "\n" : node.textContent).join("").split("\n");
     let width = Math.max(...headerLines.map(line => adaptiveTableTextWidth(line.trim(), header))) + adaptiveHorizontalBox(header);
-    const measured = classes && [1, 2, 3].includes(index) ? new Set() : null;
+    const measured = classes && index >= 1 && index <= 4 ? new Set() : null;
     for (const row of bodyRows) {
       const cell = row.children[index];
       if (!cell || cell.classList.contains("empty")) continue;
+      if (classes && (index === 0 || index === 6)) {
+        const name = cell.firstElementChild?.value ?? cell.textContent;
+        width = Math.max(width, adaptiveTextWidthForData(name || "-", measureFont) + (index === 0 ? 28 : 36));
+        continue;
+      }
       if (measured) {
-        const value = cell.textContent;
+        const value = index === 4 ? cell.innerHTML : cell.textContent;
         if (measured.has(value)) continue;
         measured.add(value);
       }
@@ -3629,7 +3636,7 @@ function applyAdaptiveTableColumns({ table, flexibleColumn = null } = {}) {
     column.style.width = `${Math.ceil(widths[index])}px`;
     headerCells[index].classList.toggle("adaptive-wrap", definition.wrap);
     headerCells[index].classList.toggle("adaptive-full", definition.type === "full");
-    if (classes && table.dataset.adaptiveWidths) return;
+    if (classes) return; // Class cells already carry their alignment and full-width styles.
     bodyRows.map((row) => row.children[index]).filter(Boolean).forEach((cell) => {
       cell.classList.toggle("adaptive-wrap", definition.wrap);
       cell.classList.toggle("adaptive-full", definition.type === "full");
@@ -10958,6 +10965,7 @@ function renderClassGroups() {
   const hiddenInactiveCount = rows.filter((row) => !isActiveTeacherName(row.teacher)).length;
   renderTopbar("班级管理");
   const editable = ClassCourseUI.editable();
+  const nameAttrs = canWriteData() ? 'tabindex="0" role="textbox" aria-label="班级名"' : 'aria-readonly="true"';
   contentEl.innerHTML = `
     <div class="band class-group-page">
       <div class="filter-bar compact unified-filter-bar class-group-filter-bar">
@@ -10986,9 +10994,9 @@ function renderClassGroups() {
                 <td class="text-cell center adaptive-center">${escapeHtml(row.teacher)}</td>
                 <td class="text-cell center adaptive-center">${renderGradeBadge(row.grade)}</td>
                 <td class="text-cell center adaptive-center">${renderSubjectBadge(row.subject)}</td>
-                <td class="adaptive-center class-group-type-cell" data-id="${row.id}" data-field="course_type" ${row.course_count && editable ? 'role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"' : 'aria-readonly="true"'}><span class="lesson-inline-picker">${CourseDetails.types(row)}</span></td>
+                <td class="adaptive-center adaptive-full class-group-type-cell" data-id="${row.id}" data-field="course_type" ${row.course_count && editable ? 'role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"' : 'aria-readonly="true"'}><span class="lesson-inline-picker">${CourseDetails.types(row)}</span></td>
                 <td class="text-cell wide class-group-students-cell adaptive-left">${renderStudentSetBadges(row.students_display || row.students_key || "", { fallbackGrade: row.grade })}</td>
-                <td class="adaptive-left"><input class="cell-input wide class-group-field" data-id="${row.metadata_id || row.id}" data-field="class_name" value="${escapeHtml(row.class_name || "")}" placeholder="-"></td>
+                <td class="adaptive-left class-name-cell" data-id="${row.metadata_id || row.id}" ${nameAttrs}>${escapeHtml(row.class_name || "")}</td>
               </tr>
             `).join("") || `<tr><td colspan="7" class="empty">暂无班级候选</td></tr>`}
           </tbody>

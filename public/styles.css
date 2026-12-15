@@ -7905,9 +7905,9 @@ table th,
   text-align: left;
 }
 
-.class-group-table .cell-input {
-  min-width: 180px;
-}
+.class-group-table .cell-input { min-width: 0; }
+.class-name-cell[tabindex] { cursor: text; }
+.class-name-cell:empty::before { content: "-"; color: var(--muted); }
 
 .lesson-table-scroll {
   overflow-x: auto;

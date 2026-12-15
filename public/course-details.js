@@ -100,11 +100,27 @@ const ClassCourseUI = (() => {
     } else rerenderContent(renderClassGroups);
     showToast(`已更新 ${result.updated} 节课程类型`);
   }
+  function editName({ target }) {
+    if (!target.matches(".class-name-cell[tabindex]") || !canWriteData()) return;
+    const input = document.createElement("input");
+    input.className = "cell-input wide class-group-field";
+    input.dataset.id = target.dataset.id;
+    input.dataset.field = "class_name";
+    input.setAttribute("aria-label", "班级名");
+    input.placeholder = "-";
+    input.value = target.textContent;
+    target.removeAttribute("tabindex");
+    target.removeAttribute("role");
+    target.replaceChildren(input);
+    input.focus({ preventScroll: true });
+  }
   function bind() {
     const table = document.querySelector('.class-group-table');
     if (!table) return;
+    table.addEventListener('focusin', editName);
     table.onclick = table.onkeydown = event => {
-      if (event.target.closest('button,input,select,textarea,a,.custom-select')) return;
+      if (event.type === 'click' && event.target.matches('.class-name-cell[tabindex]')) return editName(event);
+      if (event.target.closest('button,input,select,textarea,a,.custom-select,.class-name-cell')) return;
       const row = event.target.closest('.class-group-row');
       const cell = event.target.closest('.class-group-type-cell');
       if (!row || (event.type === 'keydown' && (!cell || !['Enter', ' '].includes(event.key)))) return;
