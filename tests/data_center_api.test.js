@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const { DatabaseSync } = require("node:sqlite");
 const { after, before, test } = require("node:test");
-const { verifyFullData } = require("../src/excel/full_backup");
+const { verifyFullData, fullDataFilename } = require("../src/excel/full_backup");
 
 const root = path.resolve(__dirname, ".."); let tempRoot; let databasePath; let port; let server; let serverEnvironment; let ownerCookie; let teacherCookie; let backupRecord;
 async function freePort() { return await new Promise((resolve) => { const socket = net.createServer(); socket.listen(0, "127.0.0.1", () => { const value = socket.address().port; socket.close(() => resolve(value)); }); }); }
@@ -95,9 +95,13 @@ test("backup completing after logout keeps its audit trail and withholds the rec
   } finally { db.close(); }
 });
 test("owner creates and verifies a managed full Excel backup", async () => {
+  // The logout test also publishes an Excel. Same-second names deliberately cannot overwrite it.
+  if (fs.existsSync(path.join(tempRoot, "backups", "full-excel", fullDataFilename()))) {
+    await new Promise(resolve => setTimeout(resolve, 1000 - Date.now() % 1000 + 10));
+  }
   const headers = { cookie: ownerCookie, "content-type": "application/json" };
   const created = await fetch(`http://127.0.0.1:${port}/api/data-center/backups`, { method: "POST", headers, body: "{}" });
-  const data = await created.json(); assert.equal(created.status, 201); backupRecord = data.record;
+  const data = await created.json(); assert.equal(created.status, 201, data.code); backupRecord = data.record;
   assert.equal(backupRecord.backup_format, "full_data_excel"); assert.equal(backupRecord.status, "success");
   const checkPolicy = record => { assert.equal(record.destination, "local"); assert.equal(record.task_type, "local_manual"); assert.equal(record.downloadable, true); };
   checkPolicy(backupRecord); checkPolicy(data.records.find(row => row.id === backupRecord.id));

@@ -378,7 +378,20 @@ test("old text normalizes placeholders deterministically, preserves provenance a
     false,
   );
   assert.equal(c.store.all("SELECT * FROM tg_attendance").length, 1);
-  await assert.rejects(apply(b, oldText), /冲突/);
+  // Unchanged sources skip independent target edits. Neither exclusion may be undone.
+  const replay = await apply(b, oldText);
+  assert.equal(replay.created, 0);
+  assert.equal(b.store.calendarSnapshot("2026-09").calendar.find(r => r.date === "2026-09-01").enabled, 0);
+  assert.equal(b.store.participationSnapshot("2026-09").periods.some(p => p.start_date <= "2026-09-30"), false);
+  assert.equal(b.store.all("SELECT * FROM tg_ledger").length, 0);
+  // A genuine concurrent edit to the same record must still be rejected atomically.
+  for (const [side, notes] of [[a, "来源修改"], [b, "目标修改"]]) {
+    const student = side.store.get("SELECT id,name,grade,version FROM tg_students");
+    side.write("student", { ...student, notes });
+  }
+  const before = T.signature(b.db);
+  await assert.rejects(apply(b, JSON.stringify(T.exportData(a.db))), /冲突/);
+  assert.equal(T.signature(b.db), before);
 });
 
 test("historical workbook import normalizes blank and numeric placeholders within its transaction", (t) => {
