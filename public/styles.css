@@ -7905,6 +7905,8 @@ table th,
   text-align: left;
 }
 
+/* Widths come from text and badges. Lay out the rows only once, after measuring the header. */
+.class-group-table:not([data-adaptive-widths]) > tbody { display: none; }
 .class-group-table .cell-input { min-width: 0; }
 .class-name-cell[tabindex] { cursor: text; }
 .class-name-cell:empty::before { content: "-"; color: var(--muted); }
@@ -13735,6 +13737,9 @@ table.adaptive-table :is(th, td).adaptive-wrap {
 .student-summary-scroll .student-summary-table thead th { position: sticky; top: 0; z-index: 3; background: var(--table-head); }
 @media (max-width: 640px) {
   #app:not(.login-mode):not(.sidebar-collapsed) { grid-template-columns: minmax(0, 1fr); }
+  #app:not(.login-mode) { grid-template-rows: auto minmax(0, 1fr); }
+  #app .sidebar { max-height: max(150px, 26dvh); overflow: auto; padding-block: 5px; }
+  #app .brand { padding-block: 4px; margin-bottom: 4px; }
   #app:not(.sidebar-collapsed) .sidebar { width: auto; }
   .student-query-controls .filter-bar > * { max-width: 100%; min-width: 0; }
   .student-query-controls .student-query-student { flex-wrap: wrap; }
