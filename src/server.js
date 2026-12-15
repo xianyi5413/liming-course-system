@@ -1836,17 +1836,9 @@ function rolePermissionMap() {
   return Object.fromEntries(roleRows().map((role) => [role.code, rolePermissionKeys(role.code)]));
 }
 
-function roleHasPermission(role, permissionKey) {
-  return rolePermissionKeys(role).includes(permissionKey);
-}
-
 function roleHasAnyPermission(role, keys = []) {
   const granted = new Set(rolePermissionKeys(role));
   return keys.some((key) => granted.has(key));
-}
-
-function roleCanAreaByPermissions(role, area) {
-  return roleHasAnyPermission(role, AREA_PERMISSION_KEYS[area] || []);
 }
 
 function userHasAnyPermission(user, keys = []) {
@@ -1871,10 +1863,6 @@ function manageableRoles(actor) {
   if (isSuperRole(actor?.role)) return rows;
   if (canonicalRole(actor?.role) === "academic") return rows.filter((role) => role.code === "teacher");
   return [];
-}
-
-function roleCodeValid(code) {
-  return /^[a-z][a-z0-9_-]{1,31}$/.test(text(code));
 }
 
 function roleUsageCount(code) {
@@ -4595,10 +4583,6 @@ function sourceWorkbookRechargeCount(monthKey) {
     "SELECT COUNT(*) AS count FROM recharge_records WHERE month_key = ? AND source LIKE 'source-workbook:%'",
     [monthKey],
   )?.count);
-}
-
-function monthUsesSourceWorkbookOpening(monthKey) {
-  return sourceWorkbookRechargeCount(monthKey) > 0;
 }
 
 function shouldRefreshCarryOver(row, force = false) {
@@ -8209,11 +8193,6 @@ function sendCsv(res, rows, filename) {
   sendBuffer(res, Buffer.from(csv, "utf8"), "text/csv; charset=utf-8", filename);
 }
 
-function sendText(res, content, filename) {
-  const body = "\ufeff" + String(content || "");
-  sendBuffer(res, Buffer.from(body, "utf8"), "text/plain; charset=utf-8", filename);
-}
-
 function sendError(res, status, message) {
   sendJson(res, { error: message }, status);
 }
@@ -8504,12 +8483,6 @@ function writeOperationLog(operator, {
     console.warn(`操作日志写入失败: ${error.message}`);
     return false;
   }
-}
-
-function weekdayOperationLabel(value) {
-  const names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-  const index = Number(value);
-  return Number.isInteger(index) && names[index] ? names[index] : `周${text(value)}`;
 }
 
 function backupOperationText(row = {}) {
@@ -9381,12 +9354,6 @@ function setSessionCookie(res, sid) {
 function clearSessionCookie(res) {
   const secure = secureCookies ? "; Secure" : "";
   res.setHeader("set-cookie", `liming_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
-}
-
-function loginUser(username, password) {
-  const row = get("SELECT * FROM users WHERE username = ? AND status = 'active'", [text(username)]);
-  if (!row || !verifyPassword(password, row.password_hash)) return null;
-  return row;
 }
 
 function actorCanManageUser(actor, targetRole = "") {

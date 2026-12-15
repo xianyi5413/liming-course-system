@@ -356,7 +356,6 @@ let userAdminNotice = "";
 let userAdminTab = localStorage.getItem("liming:user-admin-tab") || "accounts";
 let userAdminFocusId = null;
 let rolePermissionModal = null;
-let userAccessModal = null;
 let userCreateModalOpen = false;
 let roleCreateDraft = null;
 let lessonFilter = readLessonFilter();
@@ -432,7 +431,6 @@ let operationLogPageSize = 10;
 let operationLogData = { items: [], total: 0, page: 1, page_size: 10 };
 let staffPayrollSearch = "";
 let expenseModal = null;
-let pricingAuditModal = null;
 let lessonCreateDraft = null;
 let lessonCreateConflictRequest = 0;
 let lessonCreateConflictRows = [];
@@ -554,12 +552,6 @@ function applyShotPalettePreference() {
 }
 
 applyShotPalettePreference();
-
-function isDarkThemeActive() {
-  if (themeMode === "dark") return true;
-  if (themeMode === "light") return false;
-  return Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
-}
 
 function ensureToastContainer() {
   const containers = [...document.querySelectorAll(".toast-container")];
@@ -1650,8 +1642,7 @@ function fullBootstrapCacheKey(monthKey = activeMonth) {
 }
 
 function viewNeedsFullBootstrap(viewKey = view) {
-  return ["summary", "teacherSalary", "teacherTravelFees"].includes(viewKey)
-    || (viewKey === "pricing" && Boolean(pricingAuditModal));
+  return ["summary", "teacherSalary", "teacherTravelFees"].includes(viewKey);
 }
 
 function viewNeedsProfileTeachers(viewKey = view) {
@@ -2555,13 +2546,6 @@ function ensureTeacherCourseNoticeFilterDates() {
   if (teacherCourseNoticeFilter.start > teacherCourseNoticeFilter.end) teacherCourseNoticeFilter.end = teacherCourseNoticeFilter.start;
 }
 
-function resetTeacherCourseNoticeFilterToThisWeek() {
-  const onlyTeaching = teacherCourseNoticeFilter.onlyTeaching !== false;
-  teacherCourseNoticeFilter = { ...currentWeekRange(), onlyTeaching };
-  saveTeacherCourseNoticeFilter();
-  teacherCourseNoticeState = { data: null, busy: false, error: "", loadedQuery: "" };
-}
-
 async function loadTeacherCourseNoticeData(force = false) {
   ensureTeacherCourseNoticeFilterDates();
   const query = teacherCourseNoticeQuery();
@@ -2724,21 +2708,6 @@ function activeTeacherSalaryRuleForLesson(lesson) {
   return (state?.teacher_salary_rules || []).find((rule) => teacherSalaryRuleKey(rule) === key) || null;
 }
 
-function teacherSalaryTimeTokenMinutes(value) {
-  const raw = String(value || "").trim();
-  const match = raw.match(/^(\d{1,2})(?::?(\d{2}))?$/);
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2] || 0);
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-  return hour * 60 + minute;
-}
-
-function teacherSalaryLessonHours(timeSlot) {
-  const range = parseLessonTimeRange(timeSlot);
-  return range ? (range.end - range.start) / 60 : null;
-}
-
 function teacherSalaryRuleCalculation(lesson) {
   if ((lesson.rule_match_status || lesson.teacher_salary_rule_status) !== "matched") return null;
   const salary = optionalNumberValue(lesson.rule_salary);
@@ -2786,30 +2755,6 @@ function teacherSalaryRuleStatusForLesson(lesson) {
     ambiguous: "存在多条匹配规则",
     calculation_error: "无法计算",
   }[status] || "未匹配";
-}
-
-function teacherSalaryRuleDiagnosticMarkup(lesson) {
-  const status = lesson.rule_match_status || lesson.teacher_salary_rule_status;
-  if (status === "matched") return "";
-  const diagnostics = lesson.rule_match_diagnostics || {};
-  const items = [
-    ["教师", diagnostics.teacher],
-    ["年级", diagnostics.grade],
-    ["科目", diagnostics.subject],
-    ["学生集合", diagnostics.students],
-    ["规则状态", diagnostics.rule_status],
-    ["规则日期", diagnostics.rule_date],
-    ["课程时长", diagnostics.lesson_duration],
-    ["课程状态", diagnostics.course_status],
-  ];
-  return `
-    <details class="teacher-rule-match-details">
-      <summary>查看匹配详情</summary>
-      <div class="teacher-rule-match-grid">
-        ${items.map(([label, value]) => `<span><b>${label}</b>${escapeHtml(value || "未知")}</span>`).join("")}
-      </div>
-    </details>
-  `;
 }
 
 function teacherSalaryRuleCellMarkup(lesson) {
@@ -2914,14 +2859,6 @@ function compareStudentGradeName(a = {}, b = {}) {
     || Number(a.id || 0) - Number(b.id || 0);
 }
 
-function compareStudentPricingRule(a = {}, b = {}) {
-  return compareGradeForSort(a.grade, b.grade)
-    || String(a.student_name || "").localeCompare(String(b.student_name || ""), "zh-Hans-CN")
-    || String(a.subject || "").localeCompare(String(b.subject || ""), "zh-Hans-CN")
-    || String(a.student_names || "").localeCompare(String(b.student_names || ""), "zh-Hans-CN")
-    || Number(a.id || 0) - Number(b.id || 0);
-}
-
 function compareTeacherProfile(a = {}, b = {}) {
   const statusRank = (status) => ({ 在职: 0, 离职: 2 }[String(status || "")] ?? 1);
   return statusRank(a.status) - statusRank(b.status)
@@ -3002,12 +2939,6 @@ function monthLabel() {
   const date = new Date(`${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return "当前月份";
   return `${date.getFullYear()}年${date.getMonth() + 1}月`;
-}
-
-function monthLabelShort(value = state?.settings?.month_key || activeMonth) {
-  const date = new Date(`${value || "2026-04-01"}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return "本月";
-  return `${date.getMonth() + 1}月`;
 }
 
 function formatMonthOption(value) {
@@ -3141,15 +3072,6 @@ function naturalWeekRanges(monthKey = activeMonth) {
   return ranges;
 }
 
-function naturalWeekSpan(monthKey = activeMonth) {
-  const ranges = naturalWeekRanges(monthKey);
-  if (!ranges.length) return null;
-  return {
-    start: ranges[0].start_date,
-    end: ranges[ranges.length - 1].end_date,
-  };
-}
-
 function allDataRange() {
   const sorted = [...months].sort((a, b) => a.localeCompare(b));
   if (!sorted.length) return monthBounds(activeMonth);
@@ -3268,18 +3190,6 @@ function saveMatrixRange() {
   localStorage.setItem(MATRIX_RANGE_KEY, JSON.stringify(matrixRange));
 }
 
-function matrixDefaultRange(monthKey = activeMonth) {
-  const ranges = naturalWeekRanges(monthKey);
-  const index = Math.min(Math.max(activeWeek, 0), Math.max(0, ranges.length - 1));
-  const range = ranges[index] || ranges[0];
-  const bounds = monthBounds(monthKey);
-  return {
-    month_key: monthKey,
-    start: range?.start_date || bounds.start,
-    end: range?.end_date || bounds.end,
-  };
-}
-
 function currentMatrixRange(monthKey = activeMonth) {
   const week = currentWeekRange();
   return {
@@ -3366,36 +3276,6 @@ function financeRangeQuery() {
   params.set("start", financeRange.start);
   params.set("end", financeRange.end);
   return params.toString();
-}
-
-function semesterBounds() {
-  const now = parseDateValue(todayDate());
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  if (month <= 2) return { start: `${year}-01-01`, end: monthBounds(`${year}-02-01`).end };
-  if (month <= 6) return { start: `${year}-03-01`, end: monthBounds(`${year}-06-01`).end };
-  if (month <= 8) return { start: `${year}-07-01`, end: monthBounds(`${year}-08-01`).end };
-  return { start: `${year}-09-01`, end: monthBounds(`${year}-12-01`).end };
-}
-
-function financePresetRange(preset) {
-  if (preset === "month" || preset === "prev-month") return monthScopedFinanceRange(preset);
-  if (preset === "30d") {
-    const end = todayDate();
-    return { start: addDays(end, -29), end, preset };
-  }
-  if (preset === "90d") {
-    const end = todayDate();
-    return { start: addDays(end, -89), end, preset };
-  }
-  if (preset === "semester") return { ...semesterBounds(), preset };
-  if (preset === "all") {
-    const available = state?.finance?.available_range || {};
-    const start = available.start || (months.length ? months[months.length - 1] : activeMonth);
-    const end = available.end || monthBounds(months[0] || activeMonth).end;
-    return { start, end, preset };
-  }
-  return { ...financeRange, preset: "custom" };
 }
 
 function defaultLessonFilter() {
@@ -4258,32 +4138,6 @@ function resetLessonFilter() {
   saveLessonFilter();
 }
 
-function lessonPresetRange(preset) {
-  const today = todayDate();
-  if (preset === "yesterday" || preset === "today" || preset === "tomorrow") {
-    const offset = preset === "yesterday" ? -1 : preset === "tomorrow" ? 1 : 0;
-    const date = addDays(today, offset);
-    return { start_date: date, end_date: date };
-  }
-  if (preset === "prev-week" || preset === "next-week") {
-    const weekStart = startOfWeek(today);
-    const offset = preset === "prev-week" ? -7 : 7;
-    const start = addDays(weekStart, offset);
-    return { start_date: start, end_date: addDays(start, 6) };
-  }
-  if (preset === "week") {
-    const week = currentWeekRange();
-    return { start_date: week.start, end_date: week.end };
-  }
-  if (preset === "prev-month" || preset === "month" || preset === "next-month") {
-    const currentMonth = `${today.slice(0, 7)}-01`;
-    const offset = preset === "prev-month" ? -1 : preset === "next-month" ? 1 : 0;
-    const bounds = monthBounds(offsetMonth(currentMonth, offset));
-    return { start_date: bounds.start, end_date: bounds.end };
-  }
-  return null;
-}
-
 function formatLessonDateRange() {
   const start = lessonFilter.start_date || "";
   const end = lessonFilter.end_date || "";
@@ -4370,18 +4224,6 @@ function lessonMatchesFilter(row, filter, options = {}) {
     if (!matchesSearchQuery(haystack, needle)) return false;
   }
   return true;
-}
-
-function lessonBelongsToMonth(row, monthKey = state?.settings?.month_key || activeMonth) {
-  if (!monthKey) return true;
-  if (row.month_key) return row.month_key === monthKey;
-  const bounds = monthBounds(monthKey);
-  return Boolean(row.date && row.date >= bounds.start && row.date <= bounds.end);
-}
-
-function monthLessonRows() {
-  const monthKey = state?.settings?.month_key || activeMonth;
-  return sortedLessons().filter((row) => lessonBelongsToMonth(row, monthKey));
 }
 
 function lessonStats(rows = []) {
@@ -4509,7 +4351,6 @@ const FLOATING_MULTI_SELECT_TOGGLE_SELECTOR = [
   ".lesson-filter-select",
   ".user-row-teachers",
   ".new-user-teachers",
-  ".user-access-teachers",
   ".schedule-student-popover .multi-select-toggle",
   ".conflict-edit-students",
 ].join(",");
@@ -5093,36 +4934,6 @@ function isAbnormal(row) {
   return status && status !== "已上";
 }
 
-function detailRowClass(row) {
-  if (isReceivable(row)) return "receivable";
-  if (rowStatus(row) === "考试") return "exam-row";
-  return row.effective ? "" : "abnormal";
-}
-
-function priceSourceLabel(source) {
-  if (source === "manual") return "手动";
-  if (source === "pending") return "未设置";
-  return "自动";
-}
-
-function priceSourceTitle(row) {
-  const amount = formatMoney(row.unit_price);
-  const rule = row.rule_price == null ? "" : `，规则费用 ${formatMoney(row.rule_price)}`;
-  if (row.price_source === "manual") return `当前费用 ${amount}${rule}，与规则不一致，视为手动`;
-  if (row.price_source === "pending") return "已上课程未设置有效学生单价规则";
-  return `系统自动费用 ${amount}${rule}`;
-}
-
-function sourceStatusBadge(label, title) {
-  const className = label === "手动" ? "manual" : label === "未设置" ? "waiver" : "custom";
-  const shortLabel = label === "手动" ? "手" : label === "未设置" ? "未" : "自";
-  return `<span class="price-source-badge ${className}" title="${escapeHtml(title)}">${shortLabel}</span>`;
-}
-
-function priceSourceBadge(row) {
-  return sourceStatusBadge(priceSourceLabel(row.price_source), priceSourceTitle(row));
-}
-
 function studentCourseFeeCell(row, result) {
   const editable = result.can_edit_fee && canWriteData();
   const differs = row.rule_fee != null && row.unit_price != null && Math.round(row.rule_fee*100)!==Math.round(row.unit_price*100);
@@ -5238,50 +5049,6 @@ function showStudentPricingCourses(rule, result) {
   dispose = bindStudentCourseFeeEditor(dialog.element.querySelector('.modal-panel'),result);
 }
 
-function readonlyPriceCell(row) {
-  const title = escapeHtml(priceSourceTitle(row));
-  return `<td class="text-cell right price-cell-wrap" title="${title}"><span class="price-inline"><span class="price-amount">${formatMoney(row.unit_price)}</span>${priceSourceBadge(row)}</span></td>`;
-}
-
-function balanceMiniCard(title, items) {
-  return `
-    <div class="balance-mini-card">
-      <div class="balance-mini-title">${escapeHtml(title)}</div>
-      <div class="balance-mini-lines">
-        ${items.map((item) => `
-          <div class="balance-mini-line">
-            <span>${escapeHtml(item.label)}</span>
-            <strong class="${numberValue(item.value) < 0 ? "negative" : ""}">${yuan2(item.value)}</strong>
-          </div>
-        `).join("")}
-      </div>
-    </div>
-  `;
-}
-
-function balanceDetailCards(row) {
-  const toDate = row.summary_scope === "to_date";
-  return `
-    <div class="balance-card-grid">
-      ${balanceMiniCard(toDate ? "期初余额" : "月初余额", [
-        { label: "现金", value: row.prev_actual },
-        { label: "赠送", value: row.prev_gift },
-      ])}
-      ${balanceMiniCard(toDate ? "累计新充" : "本月新充", [
-        { label: "现金", value: row.cur_recharge },
-        { label: "赠送", value: row.cur_gift },
-      ])}
-      ${balanceMiniCard(toDate ? "累计消费" : "本月消费", [
-        { label: toDate ? "累计课程费用" : "课程费用", value: row.total_fee },
-      ])}
-      ${balanceMiniCard(toDate ? "截至结余" : "月末结余", [
-        { label: "现金", value: row.actual_balance },
-        { label: "赠送", value: row.gift_balance },
-      ])}
-    </div>
-  `;
-}
-
 function normalizeDataCenterSettings(settings = {}) {
   return { ...DATA_CENTER_DEFAULT_SETTINGS, ...(settings && typeof settings === "object" ? settings : {}) };
 }
@@ -5384,17 +5151,6 @@ function options(values, current, emptyText = "") {
     const selected = String(value) === String(current) ? "selected" : "";
     return `<option value="${escapeHtml(value)}" ${selected}>${escapeHtml(value)}</option>`;
   }).join("");
-}
-
-function selectCell({ className, id, field, value, values, emptyText = "", tdClass = "", manualLabel = "" }) {
-  const selectOptions = manualLabel ? manualSelectOptions(values, value, manualLabel, { emptyText }) : options(values, value, emptyText);
-  return `
-    <td class="${tdClass}">
-      <select class="cell-select ${className}" data-id="${id}" data-field="${field}">
-        ${selectOptions}
-      </select>
-    </td>
-  `;
 }
 
 function selectorEscape(value) {
@@ -5890,7 +5646,7 @@ function pruneSelectedLessons(rows = visibleLessonRows()) {
 
 /* ── C 档 dirty 标记 ────────────────────────────────────────────── */
 function markDirty(key) { dirtyFlags[key] = true; if (state) state.full_bootstrap_key = ""; }     /* [约束6] 设置脏标记 */
-function consumeDirty(key) { const was = dirtyFlags[key] || false; dirtyFlags[key] = false; return was; } /* [约束6] 消费并清除脏标记 */
+ /* [约束6] 消费并清除脏标记 */
 
 /* ── 状态层辅助 ──────────────────────────────────────────────────── */
 function patchLessonInState(updatedLesson) {             /* [约束4] 乐观更新 / 回滚 state.lessons */
@@ -6690,14 +6446,6 @@ function dayDiff(start, end) {
   return Math.round((b - a) / 86400000);
 }
 
-function parseDateList(value) {
-  return uniqueSorted(String(value || "")
-    .split(/[\s,，;；、]+/)
-    .map((item) => item.trim())
-    .filter(isDateValue))
-    .slice(0, 7);
-}
-
 function usedLessonLookupValues(key) {
   if (key === "grades") {
     return uniqueSorted([
@@ -7468,16 +7216,6 @@ function renderLessons() {
   updateLessonSelectionControls(rows);
 }
 
-function weekRanges() {
-  return naturalWeekRanges(state.settings.month_key || activeMonth);
-}
-
-function weekConflictIssues(range) {
-  return (state.schedule_conflicts?.issues || [])
-    .filter((issue) => !issue.date || range.includes(issue.date))
-    .sort((a, b) => `${a.date || ""} ${a.time_slot || ""} ${a.type || ""}`.localeCompare(`${b.date || ""} ${b.time_slot || ""} ${b.type || ""}`, "zh-Hans-CN"));
-}
-
 function conflictTypeLabel(type) {
   return {
     teacher: "老师冲突",
@@ -7924,80 +7662,6 @@ function conflictMapByLesson(issues) {
     }
   }
   return map;
-}
-
-function scheduleConflictPanel(issues) {
-  const conflictView = visibleConflictIssues(issues);
-  issues = conflictView.issues;
-  const ignoredRoomOneCount = conflictView.ignoredRoomOneCount;
-  const counts = { teacher: 0, student: 0, classroom: 0, invalid_time: 0 };
-  for (const issue of issues) counts[issue.type] = (counts[issue.type] || 0) + 1;
-  const total = issues.length;
-  const preview = issues.slice(0, 12);
-  return `
-    <div class="band schedule-conflict-panel ${total ? "has-conflict" : "ok"}">
-      <div class="section-head">
-        <div>
-          <div class="section-title">时间冲突检查</div>
-          <div class="section-subtitle">${total ? `发现 ${total} 条需要确认的排课问题` : "未发现老师、学生或教室时间冲突"}</div>
-        </div>
-        <div class="conflict-counts">
-          <span>老师 ${counts.teacher || 0}</span>
-          <span>学生 ${counts.student || 0}</span>
-          <span>教室 ${counts.classroom || 0}</span>
-          <span>时间 ${counts.invalid_time || 0}</span>
-        </div>
-      </div>
-      <div class="conflict-options">
-        <label class="history-toggle">
-          <input class="ignore-room-one-conflict" type="checkbox" ${ignoreRoomOneConflict ? "checked" : ""}>
-          <span>忽略教室为 1 的教室冲突</span>
-        </label>
-        ${ignoredRoomOneCount ? `<span class="muted-tip">已忽略教室为 1 的教室占用冲突 ${ignoredRoomOneCount} 条</span>` : ""}
-      </div>
-      ${total ? `
-        <div class="conflict-list">
-          ${preview.map((issue) => {
-            const details = issue.lesson_details || [];
-            const ids = [...new Set([...(issue.lesson_ids || []), ...details.map((lesson) => lesson.id)].map(Number).filter(Boolean))];
-            return `
-              <div class="conflict-item">
-                <div class="conflict-main">
-                  <div class="conflict-heading">
-                    <span class="severity-pill ${escapeHtml(issue.severity || "HIGH")}">${escapeHtml(conflictTypeLabel(issue.type))}</span>
-                    <strong>${escapeHtml(issue.date || "-")} ${escapeHtml(issue.time_slot || "")}</strong>
-                  </div>
-                  <div class="conflict-message">${escapeHtml(issue.message || "")}</div>
-                </div>
-                ${ids.length ? `<button class="btn conflict-focus" type="button" data-lesson-ids="${escapeHtml(ids.join(","))}">查看并修改</button>` : ""}
-                ${details.length ? `
-                  <div class="conflict-lessons">
-                    ${details.map((lesson) => {
-                      const title = [lesson.date, lesson.weekday, lesson.time_slot].filter(Boolean).join(" ");
-                      const meta = [
-                        lesson.teacher_name ? `老师：${lesson.teacher_name}` : "",
-                        lesson.classroom ? `教室：${lesson.classroom}` : "",
-                        `${lesson.grade || ""}${lesson.subject || ""}` || "",
-                        lesson.student_names ? `学生：${lesson.student_names}` : "",
-                      ].filter(Boolean).join(" · ");
-                      const notes = lesson.notes ? ` · 备注：${lesson.notes}` : "";
-                      return `
-                        <div class="conflict-lesson-line">
-                          <strong>${escapeHtml(title || "未填日期时间")}</strong>
-                          <span>${escapeHtml(meta + notes)}</span>
-                        </div>
-                      `;
-                    }).join("")}
-                  </div>
-                ` : ""}
-              </div>
-            `;
-          }).join("")}
-          ${issues.length > preview.length ? `<div class="conflict-more">还有 ${issues.length - preview.length} 条，可切换到课程总表或缩小筛选范围后处理。</div>` : ""}
-        </div>
-      ` : ""}
-    </div>
-  `;
 }
 
 let lessonConflictCache = { key: "", value: null };
@@ -8500,14 +8164,6 @@ function weekViewData({ customRange = false } = {}) {
   return { ranges, range, weekRows, rows, conflicts };
 }
 
-function renderWeekTabs(ranges) {
-  return `
-    <div class="tabs">
-      ${ranges.map((item, index) => `<button class="tab week-tab ${activeWeek === index ? "active" : ""}" data-week="${index}">${escapeHtml(item.label)}</button>`).join("")}
-    </div>
-  `;
-}
-
 function renderMatrixDateFilter() {
   ensureMatrixRange();
   return `
@@ -8518,12 +8174,6 @@ function renderMatrixDateFilter() {
 
     </div>
   `;
-}
-
-function weekDetailGroupKey(row) {
-  const teacherName = String(row?.teacher_name ?? "").trim();
-  const date = String(row?.date ?? "").trim();
-  return `${teacherName}__${date}`;
 }
 
 function renderWeekMatrix() {
@@ -8600,20 +8250,6 @@ async function refreshWeekMatrixView({ reloadRange = false } = {}) {
   if (viewRegion) viewRegion.innerHTML = renderMatrixScheduleView(rows, range, conflicts);
   applyReadonlyUi();
   wireEvents();
-}
-
-function appendProgressiveRows(table, rows, markup, offset, batchSize = 72, { isCurrent = () => true, onProgress = () => {}, schedule: scheduler = null } = {}) {
-  table.dataset.renderComplete = String(offset >= rows.length);
-  const append = () => {
-    if (!table.isConnected || !isCurrent()) return;
-    const end = Math.min(rows.length, offset + batchSize);
-    table.tBodies[0].insertAdjacentHTML('beforeend', rows.slice(offset, end).map((row, index) => markup(row, offset + index)).join(''));
-    offset = end; table.dataset.renderComplete = String(offset >= rows.length);
-    table.dataset.renderedRows = String(offset); onProgress(offset);
-    if (offset < rows.length) schedule();
-  };
-  const schedule = () => scheduler ? scheduler(append) : window.requestIdleCallback ? window.requestIdleCallback(append, {timeout:80}) : window.setTimeout(append, 0);
-  if (offset < rows.length) schedule();
 }
 
 // Aggregate settled table fields in integer cents without recalculating balances.
@@ -8751,43 +8387,6 @@ function profitTable(summary) {
   }).join("");
 }
 
-function stackedBar(title, segments) {
-  const total = segments.reduce((sum, segment) => sum + Math.max(0, numberValue(segment.value)), 0);
-  if (!total) {
-    return `
-      <div class="stacked-row">
-        <div class="stacked-title">${escapeHtml(title)}</div>
-        <svg class="stacked-svg" viewBox="0 0 800 40" role="img" aria-label="${escapeHtml(title)}">
-          <rect x="0" y="8" width="800" height="24" rx="6" fill="var(--line-soft)"></rect>
-          <text x="12" y="26" fill="var(--muted)">暂无数据</text>
-        </svg>
-      </div>
-    `;
-  }
-  let x = 0;
-  const rects = segments.map((segment) => {
-    const value = Math.max(0, numberValue(segment.value));
-    const width = value / total * 800;
-    const pct = value / total;
-    const currentX = x;
-    x += width;
-    const label = `${segment.label} ${formatMoney(value)} (${(pct * 100).toFixed(0)}%)`;
-    return `
-      <g>
-        <title>${escapeHtml(label)}</title>
-        <rect x="${currentX.toFixed(2)}" y="8" width="${Math.max(0, width).toFixed(2)}" height="24" rx="6" fill="${segment.color}"></rect>
-        ${pct >= 0.04 ? `<text x="${(currentX + 8).toFixed(2)}" y="26" fill="${segment.textColor || "var(--panel)"}">${escapeHtml(label)}</text>` : ""}
-      </g>
-    `;
-  }).join("");
-  return `
-    <div class="stacked-row">
-      <div class="stacked-title">${escapeHtml(title)}</div>
-      <svg class="stacked-svg" viewBox="0 0 800 40" role="img" aria-label="${escapeHtml(title)}">${rects}</svg>
-    </div>
-  `;
-}
-
 function compositionDonut(title, segments) {
   const clean = segments
     .map((segment) => ({ ...segment, value: Math.max(0, numberValue(segment.value)) }))
@@ -8852,113 +8451,6 @@ function compactMoney(value) {
   const abs = Math.abs(n);
   if (abs >= 10000) return `${n < 0 ? "-¥" : "¥"}${(abs / 10000).toFixed(1)}万`;
   return formatMoney(n);
-}
-
-function chartPointPath(points) {
-  return points.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
-}
-
-function chartSmoothPath(points) {
-  if (!points.length) return "";
-  if (points.length < 3) return chartPointPath(points);
-  let path = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const midX = (p1.x + p2.x) / 2;
-    path += ` C${midX.toFixed(1)},${p1.y.toFixed(1)} ${midX.toFixed(1)},${p2.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-  }
-  return path;
-}
-
-function chartAreaPath(points, baselineY) {
-  if (!points.length) return "";
-  const line = chartSmoothPath(points);
-  const first = points[0];
-  const last = points[points.length - 1];
-  return `${line} L${last.x.toFixed(1)},${baselineY.toFixed(1)} L${first.x.toFixed(1)},${baselineY.toFixed(1)} Z`;
-}
-
-function financeTrendChart(rows) {
-  const data = (rows || []).slice(-12);
-  if (!data.length) return `<div class="trend-empty">暂无走势数据</div>`;
-  const width = 820;
-  const height = 380;
-  const margin = { left: 60, right: 58, top: 48, bottom: 54 };
-  const innerW = width - margin.left - margin.right;
-  const innerH = height - margin.top - margin.bottom;
-  const profits = data.map((row) => numberValue(row.gross_profit));
-  const rates = data.map((row) => numberValue(row.gross_margin));
-  const pMax = Math.max(0, ...profits);
-  const pMin = Math.min(0, ...profits);
-  const pSpan = (pMax - pMin) || 1;
-  const rMax = Math.max(0.01, ...rates);
-  const rMin = Math.min(0, ...rates);
-  const rSpan = (rMax - rMin) || 1;
-  const x = (index) => margin.left + (data.length <= 1 ? innerW / 2 : index * innerW / (data.length - 1));
-  const yP = (value) => margin.top + (pMax - value) / pSpan * innerH;
-  const yR = (value) => margin.top + (rMax - value) / rSpan * innerH;
-  const profitPoints = data.map((row, index) => ({ x: x(index), y: yP(numberValue(row.gross_profit)) }));
-  const ratePoints = data.map((row, index) => ({ x: x(index), y: yR(numberValue(row.gross_margin)) }));
-  const profitLine = chartSmoothPath(profitPoints);
-  const profitArea = chartAreaPath(profitPoints, Math.max(margin.top, Math.min(margin.top + innerH, yP(0))));
-  const rateLine = chartSmoothPath(ratePoints);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-    const y = margin.top + ratio * innerH;
-    const profitValue = pMax - ratio * pSpan;
-    const rateValue = rMax - ratio * rSpan;
-    return `
-      <line class="trend-grid" x1="${margin.left}" x2="${width - margin.right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"></line>
-      <text class="trend-tick" x="${margin.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${escapeHtml(compactMoney(profitValue))}</text>
-      <text class="trend-tick" x="${width - margin.right + 8}" y="${(y + 4).toFixed(1)}">${escapeHtml(percent(rateValue))}</text>
-    `;
-  }).join("");
-  const peakIndex = profits.indexOf(Math.max(...profits));
-  const points = data.map((row, index) => {
-    const px = x(index);
-    const py = yP(numberValue(row.gross_profit));
-    const ry = yR(numberValue(row.gross_margin));
-    const month = `${String(row.month || "").slice(5, 7)}月`;
-    const showLabel = index === 0 || index === data.length - 1 || index === peakIndex;
-    const label = showLabel
-      ? `<text class="trend-label" x="${px.toFixed(1)}" y="${(py - 12).toFixed(1)}" text-anchor="middle">${escapeHtml(compactMoney(row.gross_profit))}</text>`
-      : "";
-    return `
-      <g>
-        <title>${escapeHtml(`${month}：毛利 ${formatMoney(row.gross_profit)} / 毛利率 ${percent(row.gross_margin)}`)}</title>
-        <circle class="trend-profit-point" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.8"></circle>
-        <circle class="trend-rate-point" cx="${px.toFixed(1)}" cy="${ry.toFixed(1)}" r="3.4"></circle>
-        ${label}
-        <text class="trend-month" x="${px.toFixed(1)}" y="${height - margin.bottom + 18}" text-anchor="middle">${escapeHtml(month)}</text>
-      </g>
-    `;
-  }).join("");
-  const legend = `
-    <g class="trend-legend" transform="translate(${margin.left}, 18)">
-      <rect class="trend-legend-profit" x="0" y="-6" width="22" height="10" rx="2"></rect>
-      <text x="30" y="4">毛利</text>
-      <rect class="trend-legend-rate" x="92" y="-6" width="22" height="10" rx="2"></rect>
-      <text x="122" y="4">毛利率</text>
-    </g>
-  `;
-  return `
-    <svg class="trend-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="利润走势">
-      <defs>
-        <linearGradient id="trendArea" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stop-color="var(--brand)" stop-opacity="0.2"></stop>
-          <stop offset="58%" stop-color="var(--brand)" stop-opacity="0.08"></stop>
-          <stop offset="100%" stop-color="var(--brand)" stop-opacity="0"></stop>
-        </linearGradient>
-      </defs>
-      ${ticks}
-      <line class="trend-axis" x1="${margin.left}" x2="${width - margin.right}" y1="${height - margin.bottom}" y2="${height - margin.bottom}"></line>
-      <path class="trend-profit-area" d="${profitArea}"></path>
-      <path class="trend-profit-line" d="${profitLine}"></path>
-      <path class="trend-rate-line" d="${rateLine}"></path>
-      ${points}
-      ${legend}
-    </svg>
-  `;
 }
 
 function gradeTrendSeries(trendData) {
@@ -9453,37 +8945,6 @@ function renderOpeningBalances() {
   `;
 }
 
-function studentHistoryPanel() {
-  if (!selectedStudent) return "";
-  const history = (state.student_history || []).slice(0, 12);
-  return `
-    <div class="student-history-block">
-      <div class="section-head">
-        <div class="section-title">历史对比</div>
-      </div>
-      <div class="table-wrap smooth-table-wrap">
-        <table class="student-history-table uniform-table nowrap-table">
-          <thead>
-            <tr><th>月份</th><th>上课数</th><th>当月费用</th><th>月末现金</th><th>月末赠送</th><th>净充值</th></tr>
-          </thead>
-          <tbody>
-            ${history.map((row) => `
-              <tr class="${row.month_key === state.settings.month_key ? "current-month-row" : ""}">
-                <td class="text-cell">${escapeHtml(formatMonthOption(row.month_key))}</td>
-                <td class="text-cell">${row.lesson_count}</td>
-                <td class="text-cell right">${formatMoney(row.total_fee)}</td>
-                <td class="text-cell right ${numberValue(row.actual_balance) < 0 ? "negative" : ""}">${formatMoney(row.actual_balance)}</td>
-                <td class="text-cell right">${formatMoney(row.gift_balance)}</td>
-                <td class="text-cell right">${formatMoney(row.net_recharge)}</td>
-              </tr>
-            `).join("") || `<tr><td colspan="6" class="empty">暂无历史记录</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-}
-
 function studentStatementReport() {
   return state.student_statement || { summary: null, details: [], month_rows: [], recharges: [], range: currentStudentQueryRange() };
 }
@@ -9889,15 +9350,6 @@ function teacherSummaryRowFor(teacherName) {
   return (state.derived.teacher_summary || []).find((row) => String(row.teacher_name || "").trim() === String(teacherName || "").trim()) || {};
 }
 
-function teacherTransportDetailRows(summary = {}) {
-  const notes = String(summary.notes || "").trim();
-  return teacherTravelWeeks().map((week, index) => ({
-    item: week.label || `第${week.week_index || index + 1}周车票(${week.start || week.week_start}~${week.end || week.week_end})`,
-    amount: teacherTravelAmount(summary, week),
-    notes: index === 0 ? notes : "",
-  }));
-}
-
 function teacherDetailCanvas(teacherName = selectedTeacherDetail) {
   const colors = courseNoticeShotPalette();
   const rows = sortedLessons().filter((row) => row.teacher_name === teacherName);
@@ -9935,12 +9387,6 @@ function teacherDetailCanvas(teacherName = selectedTeacherDetail) {
   return canvas;
 }
 
-async function downloadTeacherDetailPng() {
-  if (!selectedTeacherDetail) throw new Error("请先选择教师");
-  const canvas = teacherDetailCanvas(selectedTeacherDetail);
-  await downloadCanvasPng(canvas, `黎明教育_${imageFilenamePart(monthLabel())}_${imageFilenamePart(selectedTeacherDetail)}_课时明细.png`);
-}
-
 async function copyTeacherDetailPng() {
   if (!selectedTeacherDetail) throw new Error("请先选择教师");
   const filename = `黎明教育_${imageFilenamePart(monthLabel())}_${imageFilenamePart(selectedTeacherDetail)}_课时明细.png`;
@@ -9950,28 +9396,6 @@ async function copyTeacherDetailPng() {
 
 function xmlEscape(value) {
   return escapeHtml(value).replaceAll("'", "&apos;");
-}
-
-function studentStatementModal(report) {
-  if (!studentStatementModalOpen || !report?.summary) return "";
-  const src = studentStatementCanvas(report).toDataURL("image/png");
-  return `
-    <div class="modal-backdrop student-statement-modal">
-      <div class="modal-panel statement-panel">
-        <div class="modal-head">
-          <div>
-            <div class="modal-title">家长核对图片</div>
-            <div class="modal-subtitle">${escapeHtml(report.student_name)} · ${escapeHtml(studentStatementRangeLabel(report))}</div>
-          </div>
-          <button class="btn statement-modal-close" type="button">关闭</button>
-        </div>
-        <div class="statement-preview"><img src="${src}" alt="学生课程核对单预览"></div>
-        <div class="modal-actions">
-          <button class="btn primary statement-download-png" type="button">下载 PNG</button>
-        </div>
-      </div>
-    </div>
-  `;
 }
 
 function studentStatementMetricCardsMarkup(summary = {}) {
@@ -11379,64 +10803,6 @@ function isBoundTeacherPresetValue(value) {
     && (value.mode === "bound_teachers" || (value.type === "dynamic" && value.value === "bound_teachers"));
 }
 
-function userAccessModalMarkup() {
-  if (!userAccessModal) return "";
-  const user = userAccessModal;
-  const isOverride = Number(user.permission_override_enabled || 0) === 1;
-  const selectedSet = new Set(isOverride ? (user.permissions || []) : (user.role_permissions || user.permissions || []));
-  const readonlyValue = user.readonly_override === null || user.readonly_override === undefined ? "" : String(Number(user.readonly_override));
-  const teacherValues = uniqueSorted([
-    ...(state.profile_teachers || []).map((row) => row.name),
-    ...normalizeNameList(user.bound_teacher_names || user.teacher_names || user.teacher_name),
-  ]);
-  return `
-    <div class="modal-backdrop user-access-modal">
-      <div class="modal-panel user-access-panel">
-        <div class="modal-head">
-          <div>
-            <div class="modal-title">账号权限配置</div>
-            <div class="modal-subtitle">${escapeHtml(user.display_name || user.username)} · ${escapeHtml(user.username || "")}</div>
-          </div>
-          <button class="btn user-access-cancel" type="button">关闭</button>
-        </div>
-        <div class="user-access-grid">
-          <section class="user-access-section">
-            <div class="section-title compact">只读与绑定</div>
-            <div class="user-access-fields">
-              <label>
-                <span>是否只读</span>
-                <select class="control user-access-readonly">
-                  <option value="" ${readonlyValue === "" ? "selected" : ""}>跟随角色</option>
-                  <option value="0" ${readonlyValue === "0" ? "selected" : ""}>可编辑</option>
-                  <option value="1" ${readonlyValue === "1" ? "selected" : ""}>只读</option>
-                </select>
-              </label>
-              <label>
-                <span>绑定老师</span>
-                ${multiSelectControl({ className: "user-access-teachers", field: "teacher_names", selected: user.bound_teacher_names || user.teacher_names || user.teacher_name, values: teacherValues, placeholder: "未绑定", clearLabel: "清空" })}
-              </label>
-            </div>
-          </section>
-          <section class="user-access-section">
-            <div class="section-title compact">页面权限</div>
-            <label class="history-toggle user-access-override-toggle">
-              <input class="user-access-permission-override" type="checkbox" ${isOverride ? "checked" : ""}>
-              <span>使用账号级页面权限</span>
-            </label>
-            <div class="permission-tree user-access-permission-tree">
-              ${(state.permission_tree || []).map((node) => permissionNodeMarkup(node, selectedSet)).join("")}
-            </div>
-          </section>
-        </div>
-        <div class="modal-actions">
-          <button class="btn user-access-cancel" type="button">取消</button>
-          <button class="btn primary user-access-save" type="button" data-id="${escapeHtml(user.id)}">保存配置</button>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 function collectRoleModalPermissions() {
   if (rolePermissionModal?.code === "owner" || rolePermissionModal?.code === "boss") return flattenPermissionTree();
   return [...document.querySelectorAll(".permission-child:checked")].map((input) => input.value);
@@ -11469,20 +10835,6 @@ function collectRoleFilterPresets() {
     presets[viewKey][key] = value;
   });
   return presets;
-}
-
-function collectUserAccessPayload() {
-  const modal = document.querySelector(".user-access-modal");
-  if (!modal) return {};
-  const readonlyValue = modal.querySelector(".user-access-readonly")?.value ?? "";
-  const permissions = [...modal.querySelectorAll(".permission-child:checked")].map((input) => input.value);
-  const teacherNames = normalizeNameList(modal.querySelector(".multi-select-value.user-access-teachers")?.value || "");
-  return {
-    readonly_override: readonlyValue === "" ? null : Number(readonlyValue),
-    permission_override_enabled: modal.querySelector(".user-access-permission-override")?.checked ? 1 : 0,
-    permissions,
-    teacher_names: teacherNames,
-  };
 }
 
 function updatePermissionParentStates() {
@@ -11560,64 +10912,6 @@ function renderPricing() {
             `).join("")}
           </tbody>
         </table>
-      </div>
-    </div>
-  `;
-}
-
-function pricingAuditDetails() {
-  if (!pricingAuditModal) return [];
-  return (state.derived.fee_details || [])
-    .filter((row) => row.student_name === pricingAuditModal.student_name && row.subject === pricingAuditModal.subject)
-    .filter((row) => !pricingAuditModal.grade || row.grade === pricingAuditModal.grade)
-    .filter((row) => !pricingAuditModal.student_names || row.student_names === pricingAuditModal.student_names)
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.time_slot).localeCompare(String(b.time_slot)));
-}
-
-function pricingAuditModalMarkup() {
-  if (!pricingAuditModal) return "";
-  const pricing = state.student_pricing.find((row) => (
-    row.student_name === pricingAuditModal.student_name
-    && row.subject === pricingAuditModal.subject
-    && String(row.grade || "") === String(pricingAuditModal.grade || "")
-    && String(row.student_names || "") === String(pricingAuditModal.student_names || "")
-  )) || pricingAuditModal;
-  const customPrice = numberValue(pricing.custom_price);
-  const details = pricingAuditDetails();
-  const manualCount = details.filter((row) => row.price_source === "manual").length;
-  return `
-    <div class="modal-backdrop pricing-audit-modal">
-      <div class="modal-panel">
-        <div class="modal-head">
-          <div>
-            <div class="modal-title">${escapeHtml(pricing.student_name)} · ${escapeHtml(pricing.subject)} · ${monthLabel()}影响审计</div>
-            <div class="modal-subtitle">当前规则单价 ${formatMoney(customPrice)}，本月命中 ${details.length} 节课，手填覆盖 ${manualCount} 条。</div>
-          </div>
-          <button class="btn pricing-audit-cancel" type="button">取消</button>
-        </div>
-        <div class="table-wrap">
-          <table class="pricing-audit-table">
-            <thead><tr><th>日期</th><th>状态</th><th>当前单价</th><th>来源</th><th>与规则差额</th></tr></thead>
-            <tbody>
-              ${details.map((row) => {
-                const diff = numberValue(row.unit_price) - customPrice;
-                return `
-                  <tr>
-                    <td class="text-cell">${escapeHtml(row.date)}</td>
-                    <td class="text-cell">${statusBadge(rowStatus(row))}</td>
-                    <td class="text-cell right price-cell-wrap"><span class="price-inline"><span class="price-amount">${formatMoney(row.unit_price)}</span>${priceSourceBadge(row)}</span></td>
-                    <td class="text-cell">${priceSourceLabel(row.price_source)}</td>
-                    <td class="text-cell right ${diff !== 0 ? "negative" : ""}">${formatMoney(diff)}</td>
-                  </tr>
-                `;
-              }).join("") || `<tr><td colspan="5" class="empty">本月没有命中课程</td></tr>`}
-            </tbody>
-          </table>
-        </div>
-        <div class="modal-actions">
-          <button class="btn pricing-audit-cancel" type="button">取消</button>
-          <button class="btn primary pricing-recompute" type="button" ${details.length ? "" : "disabled"} data-name="${escapeHtml(pricing.student_name)}" data-subject="${escapeHtml(pricing.subject)}" data-count="${details.length}" data-manual-count="${manualCount}" data-price="${money(customPrice)}">全部重算（按最新规则单价）</button>
-        </div>
       </div>
     </div>
   `;
@@ -11702,7 +10996,6 @@ function renderClassGroups() {
         </table>
       </div>
     </div>
-    ${classGroupCreateMarkup()}
   `;
 }
 
@@ -13289,14 +12582,6 @@ function courseNoticeSimpleDetails(item = {}, mode = "parent") {
   return `<strong class="notice-task-title" title="${escapeHtml(model.title)}">${escapeHtml(model.title)}</strong><span class="notice-task-description">${escapeHtml(model.lines.join(" · "))}</span>`;
 }
 
-function courseNoticeSimpleAction(item = {}) {
-  return noticeSimpleAction(item, courseNoticeSimpleActions);
-}
-
-function courseNoticeSimpleStatus(item = {}) {
-  return noticeSimpleStatus(item, courseNoticeSimpleActions);
-}
-
 function courseNoticeSimpleTile(item = {}) {
   const count = Number(item.lesson_count || item.lessons?.length || 0);
   const objectName = isPersonalCourseNoticeObject(item) ? "" : (item.send_object_name || "");
@@ -14389,7 +13674,7 @@ function applyReadonlyUi() {
     ".batch-copy-confirm", ".batch-copy-field", ".profile-field", ".delete-profile", ".profile-modal-save",
     ".student-grade-stage-field", ".student-grade-stage-save", ".open-student-stage-batch", ".student-stage-batch-field", ".student-stage-batch-save",
     ".open-user-create-modal", ".create-user", ".new-user-field", ".new-user-teachers", ".user-field", ".user-reset-password", ".user-reset-password-value",
-    ".user-access-open", ".user-access-save", ".import-teacher-users", ".sync-teacher-accounts", ".role-edit", ".role-delete", ".role-permission-save",
+    ".import-teacher-users", ".sync-teacher-accounts", ".role-edit", ".role-delete", ".role-permission-save",
     ".base-data-add", ".base-data-delete", ".color-config-save", ".color-config-reset", ".color-config-input", ".staff-field", ".delete-staff", ".staff-modal-save",
     ".delete-staff-salary", ".staff-salary-field", ".staff-attendance-field", ".delete-expense", ".expense-field",
     ".pricing-field", ".recharge-field", ".open-recharge-modal", ".add-recharge-record", ".recharge-modal-field", ".recharge-channel-radio", ".batch-delete-recharges", ".opening-balance-field", ".batch-delete-opening-balances", ".student-pricing-field",
@@ -15169,19 +14454,6 @@ function ensureStudentPricingDelegatedEvents() {
   });
 }
 
-let classGroupCreateOpen = false;
-function classGroupCreateMarkup() {
-  if (!classGroupCreateOpen) return "";
-  return `<div class="modal-backdrop class-group-create-modal"><form class="modal-panel class-group-create-form"><div class="modal-head"><div class="modal-title">新增班级</div></div><div class="copy-form">
-    <label class="filter-field"><span>老师</span><select class="control" name="teacher" required>${options(getActiveTeacherOptions(), "")}</select></label>
-    <label class="filter-field"><span>年级</span><select class="control" name="grade" required><option value="">请选择</option>${options(getGradeOptions(), "")}</select></label>
-    <label class="filter-field"><span>科目</span><select class="control" name="subject" required>${options(getSubjectOptions(), "")}</select></label>
-    <label class="filter-field"><span>类型</span><select class="control" name="course_type">${courseTypeSelectOptions("")}</select></label>
-    <label class="filter-field"><span>学生集合</span><input class="control" name="student_names" required placeholder="学生姓名以顿号分隔"></label>
-    <label class="filter-field"><span>班级名</span><input class="control" name="class_name"></label>
-    </div><div class="modal-actions"><button class="btn close-class-group-create" type="button">取消</button><button class="btn primary" type="submit">保存</button></div></form></div>`;
-}
-
 function bindInlineCellAction(cell, action) {
   cell.addEventListener('click', event => { if (!event.target.closest('.custom-select')) action(); });
   cell.addEventListener('keydown', event => { if (['Enter',' '].includes(event.key)) {event.preventDefault();action();} });
@@ -15233,21 +14505,6 @@ function wireEvents() {
   document.querySelector('.conflict-edit-field[data-field="grade"]')?.addEventListener("change", event => {
     const type = event.target.closest(".lesson-conflict-edit-modal")?.querySelector('[data-field="course_type"]');
     if (type) rebuildLessonCreateSelect(type, courseTypeSelectOptions(event.target.value, validCourseTypeForGrade(event.target.value, type.value)));
-  });
-  document.querySelector(".new-class-group")?.addEventListener("click", () => { classGroupCreateOpen = true; rerenderContent(renderClassGroups); });
-  document.querySelector(".close-class-group-create")?.addEventListener("click", () => { classGroupCreateOpen = false; rerenderContent(renderClassGroups); });
-  document.querySelector('.class-group-create-form [name="grade"]')?.addEventListener("change", event => {
-    rebuildLessonCreateSelect(event.target.form.elements.course_type, courseTypeSelectOptions(event.target.value, validCourseTypeForGrade(event.target.value, event.target.form.elements.course_type.value)));
-  });
-  document.querySelector(".class-group-create-form")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const button = form.querySelector('[type="submit"]'); button.disabled = true;
-    try {
-      const result = await request("/api/class-groups", { method: "PUT", body: Object.fromEntries(new FormData(form)) });
-      state.class_groups = upsertById(state.class_groups || [], result.row);
-      classGroupCreateOpen = false; rerenderContent(renderClassGroups); showToast("班级已创建");
-    } catch (error) { showToast(error.message, "error"); button.disabled = false; }
   });
   document.querySelector(".refresh-student-query")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
@@ -17611,58 +16868,6 @@ function wireEvents() {
   });
   document.querySelectorAll(".user-row").forEach(bindUserAccountRowEvents);
 
-  document.querySelectorAll(".user-access-open").forEach((button) => {
-    button.addEventListener("click", () => {
-      const user = (state.users || []).find((item) => String(item.id) === String(button.dataset.id));
-      if (!user) return;
-      userAccessModal = JSON.parse(JSON.stringify(user));
-      render();
-    });
-  });
-
-  document.querySelectorAll(".user-access-cancel").forEach((button) => {
-    button.addEventListener("click", () => {
-      userAccessModal = null;
-      render();
-    });
-  });
-
-  document.querySelectorAll(".user-access-save").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const payload = collectUserAccessPayload();
-      const result = await request(`/api/users/${button.dataset.id}/access`, { method: "PATCH", body: payload });
-      userAccessModal = null;
-      userAdminNotice = "账号权限配置已保存。";
-      patchUserState(result);
-      if (Number(result.id) === Number(auth.user?.id)) await load();
-      else rerenderContent(renderUserAdmin);
-    });
-  });
-
-  document.querySelectorAll(".user-reset-password-legacy-handler").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const row = button.closest(".user-row");
-      const password = row.querySelector(".user-reset-password-value")?.value || "";
-      if (password.length < 6) return alert("新密码至少 6 位");
-      await request(`/api/users/${row.dataset.id}/password`, { method: "POST", body: { password } });
-      userAdminNotice = "密码已重置。";
-      rerenderContent(renderUserAdmin);
-    });
-  });
-  document.querySelectorAll(".user-delete-legacy-handler").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const username = button.dataset.username || "";
-      if (!confirm(`确定删除账号 ${username} 吗？删除后该账号将无法登录，但不会删除教师档案和课程数据。`)) return;
-      try {
-        await request(`/api/users/${button.dataset.id}`, { method: "DELETE" });
-        userAdminNotice = `已删除账号 ${username}`;
-        await load();
-      } catch (error) {
-        alert(error.message);
-      }
-    });
-  });
-
   document.querySelectorAll(".multi-select-value.lesson-filter-multi").forEach((input) => {
     input.addEventListener("change", async () => {
       const field = input.dataset.filterField;
@@ -17895,19 +17100,6 @@ function wireEvents() {
     button.addEventListener("click", () => {
       focusedLessonIds = [];
       updateLessonsViewDom();
-    });
-  });
-
-  // 矩阵课表中的旧冲突摘要仍保留“定位课程”能力；课程总表弹窗本身已改为独立编辑弹窗。
-  document.querySelectorAll(".schedule-conflict-panel .conflict-focus").forEach((button) => {
-    button.addEventListener("click", () => {
-      focusedLessonIds = String(button.dataset.lessonIds || "").split(",").map(Number).filter(Boolean);
-      if (!focusedLessonIds.length) return;
-      view = "lessons";
-      activeNavGroup = "schedule";
-      localStorage.setItem("liming:view", view);
-      localStorage.setItem("liming:nav-group", activeNavGroup);
-      render();
     });
   });
 
@@ -18536,22 +17728,6 @@ function wireEvents() {
     });
   });
 
-  document.querySelectorAll(".week-tab").forEach((button) => {
-    button.addEventListener("click", async () => {
-      activeWeek = Number(button.dataset.week);
-      localStorage.setItem("liming:week", String(activeWeek));
-      localStorage.setItem(WEEK_USER_SET_KEY, "1");
-      if (view === "weekMatrix") {
-        matrixRange = currentMatrixRange(state.settings.month_key || activeMonth);
-        localStorage.setItem(MATRIX_RANGE_USER_SET_KEY, "1");
-        saveMatrixRange();
-        await load();
-        return;
-      }
-      render();
-    });
-  });
-
   document.querySelectorAll(".matrix-view-tab").forEach((button) => {
     button.addEventListener("click", () => {
       switchMatrixViewOnly(button.dataset.matrixView || "time");
@@ -18789,49 +17965,6 @@ function wireEvents() {
         method: "PUT",
         body: payload,
       }));
-    });
-  });
-
-  document.querySelectorAll(".pricing-impact-btn").forEach((button) => {
-    button.addEventListener("click", () => {
-      pricingAuditModal = {
-        student_name: button.dataset.name,
-        grade: button.dataset.grade || "",
-        subject: button.dataset.subject,
-        student_names: button.dataset.studentNames || "",
-      };
-      render();
-    });
-  });
-
-  document.querySelectorAll(".pricing-audit-cancel").forEach((button) => {
-    button.addEventListener("click", () => {
-      pricingAuditModal = null;
-      render();
-    });
-  });
-
-  document.querySelectorAll(".pricing-recompute").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const count = Number(button.dataset.count || 0);
-      const manualCount = Number(button.dataset.manualCount || 0);
-      const price = button.dataset.price || "0";
-      if (!confirm(`将清除 ${manualCount} 条手填价格，并重算 ${count} 节课程，回归规则单价 ¥${price}，是否继续？`)) return;
-      try {
-        const result = await request("/api/pricing-recompute", {
-          method: "POST",
-          body: {
-            student_name: button.dataset.name,
-            subject: button.dataset.subject,
-            month_key: state.settings.month_key,
-          },
-        });
-        pricingAuditModal = null;
-        await load();
-        alert(`已重算 ${result.affected} 节课，清除 ${result.cleared_overrides || 0} 条手填覆盖。`);
-      } catch (error) {
-        alert(error.message);
-      }
     });
   });
 

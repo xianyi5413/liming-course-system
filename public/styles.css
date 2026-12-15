@@ -2645,46 +2645,6 @@ td.grade-cell {
   text-align: left;
 }
 
-.balance-mini-card {
-  flex: 1 1 calc(50% - var(--space-3));
-  min-width: 220px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--section-head);
-}
-
-.balance-mini-title {
-  color: var(--muted);
-  font-size: var(--text-caption);
-  font-weight: 800;
-  line-height: 1.35;
-}
-
-.balance-mini-lines {
-  display: grid;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.balance-mini-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.balance-mini-line strong {
-  color: var(--ink);
-  font-family: var(--font-number);
-  font-size: 0.9375rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
-
 .balance-query-panel {
   margin-bottom: var(--space-5);
 }
@@ -4122,10 +4082,6 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
   background: var(--panel);
   box-shadow: 0 20px 56px rgba(17, 27, 37, 0.2);
   padding: var(--space-5);
-}
-
-.pricing-audit-modal .modal-panel {
-  width: min(860px, 100%);
 }
 
 .recharge-modal .recharge-modal-panel {
@@ -6339,15 +6295,6 @@ select.control {
   margin-bottom: var(--space-5);
 }
 
-.schedule-conflict-panel {
-  margin-bottom: var(--space-5);
-  border-left: 4px solid var(--line);
-}
-
-.schedule-conflict-panel.has-conflict {
-  border-left-color: var(--danger);
-}
-
 .conflict-counts {
   display: flex;
   flex-wrap: wrap;
@@ -7174,106 +7121,6 @@ body.lesson-conflict-modal-open { overflow: hidden; }
 .finance-chart-panel {
   margin-top: 0;
   padding-bottom: var(--space-4);
-}
-
-.trend-svg {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 4px var(--space-4) var(--space-3);
-}
-
-.trend-svg text {
-  font-size: 11px;
-}
-
-.trend-svg .trend-tick {
-  font-size: 11px;
-  fill: var(--muted);
-  opacity: 0.82;
-}
-
-.trend-svg .trend-month {
-  font-size: 12px;
-  fill: var(--muted);
-  font-weight: 700;
-}
-
-.trend-svg .trend-label {
-  font-size: 11px;
-  fill: var(--ink-strong);
-  font-weight: 800;
-}
-
-.trend-svg .trend-axis {
-  stroke: var(--line);
-  stroke-width: 1;
-  opacity: 0.82;
-}
-
-.trend-svg .trend-grid {
-  stroke: var(--line-soft);
-  stroke-width: 1;
-  stroke-dasharray: 3 7;
-  opacity: 0.9;
-}
-
-.trend-profit-area {
-  fill: url(#trendArea);
-}
-
-.trend-profit-line,
-.trend-rate-line {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.trend-profit-line {
-  stroke: var(--brand);
-  stroke-width: 2.8;
-  filter: drop-shadow(0 4px 8px rgba(15, 118, 110, 0.12));
-}
-
-.trend-rate-line {
-  stroke: var(--accent);
-  stroke-width: 2.3;
-  opacity: 0.92;
-}
-
-.trend-profit-point {
-  fill: var(--brand);
-  stroke: var(--panel-raised);
-  stroke-width: 2.4;
-}
-
-.trend-rate-point {
-  fill: var(--panel-raised);
-  stroke: var(--accent);
-  stroke-width: 2.2;
-}
-
-.trend-legend-profit {
-  fill: rgba(15, 118, 110, 0.12);
-  stroke: var(--brand);
-  stroke-width: 2;
-}
-
-.trend-legend-rate {
-  fill: rgba(23, 92, 211, 0.08);
-  stroke: var(--accent);
-  stroke-width: 2;
-}
-
-.trend-svg .trend-legend text {
-  font-size: 12px;
-  fill: var(--muted);
-  font-weight: 750;
-}
-
-.trend-empty {
-  padding: var(--space-6);
-  text-align: center;
-  color: var(--muted);
 }
 
 .finance-two {
@@ -11485,41 +11332,10 @@ table th,
   display: none;
 }
 
-.user-access-panel {
-  width: min(1040px, calc(100vw - 32px));
-  max-height: min(860px, 92vh);
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-}
-
-.user-access-grid {
-  display: grid;
-  gap: var(--space-4);
-  overflow: auto;
-  padding-right: var(--space-1);
-}
-
-.user-access-section {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--section-head);
-}
-
 .section-title.compact {
   font-size: var(--text-ui);
 }
 
-.user-access-fields {
-  display: grid;
-  grid-template-columns: minmax(180px, 0.6fr) minmax(260px, 1fr);
-  gap: var(--space-3);
-}
-
-.user-access-fields label,
 .account-preset-field-wrap {
   display: grid;
   gap: var(--space-1);
@@ -11528,20 +11344,9 @@ table th,
   font-weight: 700;
 }
 
-.user-access-fields .multi-select,
-.user-access-fields .multi-select-toggle,
 .account-preset-field-wrap .multi-select,
 .account-preset-field-wrap .multi-select-toggle {
   width: 100%;
-}
-
-.user-access-override-toggle {
-  justify-content: flex-start;
-}
-
-.user-access-permission-tree {
-  max-height: 300px;
-  background: var(--panel);
 }
 
 .account-preset-grid {
@@ -11635,7 +11440,6 @@ table th,
   .dashboard-pie-wrap,
   .dashboard-config-columns,
   .role-edit-fields,
-  .user-access-fields,
   .role-preset-grid,
   .account-preset-grid,
   .account-preset-fields {
