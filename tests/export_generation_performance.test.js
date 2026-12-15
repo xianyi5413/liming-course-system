@@ -11,6 +11,14 @@ const full=require('../src/excel/full_backup');
 const codec=require('../src/excel/xlsx_codec');
 const root=path.resolve(__dirname,'..');
 const reference='e326ba73cb3e178fdc3cd77f7d7180f54cb4bb16';
+test('multi-block worksheet and shared strings preserve Unicode, XML entities and repeated indexes', () => {
+  const rows = Array.from({length: 2400}, (_, i) => [i, '姓名 & <中文> 😀'.repeat(5) + i, '共用']);
+  const bytes = codec.createWorkbook([{name: '多段', rows}, {name: '跨表', rows: [rows[0]]}]);
+  const result = codec.validateWorkbookStructure(bytes);
+  assert.equal(result.shared_string_count, rows.length + 1);
+  assert.deepEqual(result.workbook.sheets[0].rows, rows);
+  assert.deepEqual(result.workbook.sheets[1].rows, [rows[0]]);
+});
 test('shared-string export preserves baseline v15 cells, recovery digests and restore data',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'liming-export-parity-'));
   try {

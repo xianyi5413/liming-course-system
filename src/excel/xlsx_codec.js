@@ -116,7 +116,8 @@ function worksheetXml(sheet, strings) {
   const numberFormatColumns = new Set(sheet.numberFormatColumns || []);
   const cols = widths.length ? `<cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${Math.max(8, Math.min(40, Number(width) || 14))}" customWidth="1"/>`).join("")}</cols>` : "";
   const columns = [];
-  const blocks = [], block = [];
+  const blocks = [Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>`)];
+  const block = [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex], number = rowIndex + 1;
     if (!row) continue;
@@ -139,13 +140,13 @@ function worksheetXml(sheet, strings) {
       block.push(prefix, number, rowIndex === 0 ? '" t="s" s="1"><v>' : '" t="s"><v>', index, '</v></c>');
     }
     block.push('</row>');
-    if (block.length >= 16384) { blocks.push(block.join("")); block.length = 0; }
+    if (block.length >= 16384) { blocks.push(Buffer.from(block.join(""))); block.length = 0; }
   }
-  blocks.push(block.join(""));
-  const body = blocks.join("");
+  blocks.push(Buffer.from(block.join("")));
   const lastColumn = columnName(Math.max(0, (rows[0] || []).length - 1));
   const filter = sheet.autoFilter === false || !(rows[0] || []).length ? "" : `<autoFilter ref="A1:${lastColumn}${Math.max(1, rows.length)}"/>`;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${body}</sheetData>${filter}</worksheet>`;
+  blocks.push(Buffer.from(`</sheetData>${filter}</worksheet>`));
+  return Buffer.concat(blocks);
 }
 
 function safeSheetName(value, fallback) {
@@ -175,7 +176,22 @@ function createWorkbook(sheets) {
     { name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Microsoft YaHei"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Microsoft YaHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF2563EB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf xfId="0" fontId="0" fillId="0" borderId="0"/><xf xfId="0" fontId="1" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf xfId="0" fontId="0" fillId="0" borderId="0" numFmtId="4" applyNumberFormat="1"/></cellXfs></styleSheet>` },
   ];
   normalized.forEach((sheet, index) => files.push({ name: `xl/worksheets/sheet${index + 1}.xml`, data: () => worksheetXml(sheet, strings) }));
-  files.push({ name: "xl/sharedStrings.xml", data: () => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.count}" uniqueCount="${strings.values.length}">${strings.values.map(value => `<si><t xml:space="preserve">${xmlEscape(value)}</t></si>`).join("")}</sst>` });
+  files.push({ name: "xl/sharedStrings.xml", data: () => {
+    // String indexes are complete. Encode bounded batches so a single Unicode
+    // value never widens the entire XML part before UTF-8 compression.
+    strings.indexes.clear();
+    const blocks = [Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.count}" uniqueCount="${strings.values.length}">`)];
+    let block = "";
+    for (const value of strings.values) {
+      block += `<si><t xml:space="preserve">${xmlEscape(value)}</t></si>`;
+      if (block.length >= 65536) {
+        blocks.push(Buffer.from(block));
+        block = "";
+      }
+    }
+    blocks.push(Buffer.from(block + "</sst>"));
+    return Buffer.concat(blocks);
+  } });
   return zipStore(files);
 }
 
