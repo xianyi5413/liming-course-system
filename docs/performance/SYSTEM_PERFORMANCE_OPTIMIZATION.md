@@ -1,5 +1,11 @@
 # 全系统性能优化与验收
 
+## 2026-12-15 补充
+
+北京时间 2026-12-15 17:04 完成隔离验收汇总。以 12 月 12 日最终提交重新测量，[本轮实施报告](COMPACT_PERFORMANCE.md)和 [JSON](system-performance.json) 的 compact20261215 节记录 38 个 Edge 场景、接口、Excel、并发写入和代码规模。班级管理 2.02 倍，家长群通知 3.79 倍，生产有效行减少 1.68%，332 个独立用例通过。当前分支请使用[新版 5177 核对步骤](COMPACT_PERFORMANCE.md#本地-5177-核对)。下文保留上一轮数据及历史启动步骤。
+
+## 2026-12-12 原记录
+
 北京时间 2026-12-12 10:51 完成。分支 `feature/system-wide-performance-optimization`，运行版本 `20261212-system-performance`。可查阅[分项聚合数据](system-performance.json)、[Excel 专项](inline-excel-performance.md)及[逐轮 Excel 数据](inline-excel-performance.json)。
 
 ## 结论与口径
