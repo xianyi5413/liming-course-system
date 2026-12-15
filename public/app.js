@@ -3433,16 +3433,8 @@ let adaptiveTableResizeTimer = 0;
 let adaptiveTableCanvasContext = null;
 
 function adaptiveTableTextWidth(text, element) {
-  const value = String(text ?? "");
   const style = getComputedStyle(element);
-  const font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const key = `${font}\u0000${value}`;
-  if (adaptiveTableTextWidthCache.has(key)) return adaptiveTableTextWidthCache.get(key);
-  if (!adaptiveTableCanvasContext) adaptiveTableCanvasContext = document.createElement("canvas").getContext("2d");
-  adaptiveTableCanvasContext.font = font;
-  const width = adaptiveTableCanvasContext.measureText(value).width;
-  adaptiveTableTextWidthCache.set(key, width);
-  return width;
+  return adaptiveTextWidthForData(text, style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`);
 }
 
 function adaptiveHorizontalBox(element) {
@@ -3533,6 +3525,7 @@ function adaptiveTextWidthForData(value, font) {
   if (!adaptiveTableCanvasContext) adaptiveTableCanvasContext = document.createElement("canvas").getContext("2d");
   adaptiveTableCanvasContext.font = font;
   const width = adaptiveTableCanvasContext.measureText(textValue).width;
+  if (adaptiveTableTextWidthCache.size >= 8192) adaptiveTableTextWidthCache.clear();
   adaptiveTableTextWidthCache.set(key, width);
   return width;
 }
@@ -3599,15 +3592,22 @@ function applyAdaptiveTableColumns({ table, flexibleColumn = null } = {}) {
   }
   const started = performance.now();
   const bodyRows = [...table.querySelectorAll(":scope > tbody > tr")];
+  const classes = table.classList.contains("class-group-table");
   const tableStyle = getComputedStyle(table);
   const measureFont = tableStyle.font || `${tableStyle.fontWeight} ${tableStyle.fontSize} ${tableStyle.fontFamily}`;
   const widths = headerCells.map((header, index) => {
     const definition = definitions[index];
     const headerLines = header.querySelector(".salary-rule-heading") ? [...header.querySelector(".salary-rule-heading").children].map(node => node.textContent) : [...header.childNodes].map(node => node.nodeName === "BR" ? "\n" : node.textContent).join("").split("\n");
     let width = Math.max(...headerLines.map(line => adaptiveTableTextWidth(line.trim(), header))) + adaptiveHorizontalBox(header);
+    const measured = classes && [1, 2, 3].includes(index) ? new Set() : null;
     for (const row of bodyRows) {
       const cell = row.children[index];
       if (!cell || cell.classList.contains("empty")) continue;
+      if (measured) {
+        const value = cell.textContent;
+        if (measured.has(value)) continue;
+        measured.add(value);
+      }
       width = Math.max(width, adaptiveCellContentWidth(cell, definition, measureFont));
     }
     return Math.ceil(Math.min(definition.maxWidth, Math.max(definition.minWidth, width + 2)));
@@ -3629,6 +3629,7 @@ function applyAdaptiveTableColumns({ table, flexibleColumn = null } = {}) {
     column.style.width = `${Math.ceil(widths[index])}px`;
     headerCells[index].classList.toggle("adaptive-wrap", definition.wrap);
     headerCells[index].classList.toggle("adaptive-full", definition.type === "full");
+    if (classes && table.dataset.adaptiveWidths) return;
     bodyRows.map((row) => row.children[index]).filter(Boolean).forEach((cell) => {
       cell.classList.toggle("adaptive-wrap", definition.wrap);
       cell.classList.toggle("adaptive-full", definition.type === "full");
@@ -8269,10 +8270,7 @@ function renderSummary() {
   const rows = summaryRows();
   const visibleRows = rows.filter((row) => summaryMatchesFilter(row));
   const totals = summaryCardTotals(visibleRows);
-  renderTopbar(
-    `${monthLabel()} 学生费用汇总`,
-    `共 ${visibleRows.length} 名学生`,
-  );
+  renderTopbar(`${monthLabel()} 学生费用汇总`);
   contentEl.innerHTML = `
     <div class="band">
       ${renderSummaryFilterBar(rows, visibleRows)}
@@ -8847,7 +8845,7 @@ function renderRecharges() {
   selectedRechargeIds = new Set([...selectedRechargeIds].filter((id) => visibleIds.has(Number(id))));
   const selectedVisibleCount = visibleRows.filter((row) => selectedRechargeIds.has(Number(row.id))).length;
   const allVisibleSelected = visibleRows.length > 0 && selectedVisibleCount === visibleRows.length;
-  renderTopbar(`${monthLabel()} 充值记录`, `已显示 ${visibleRows.length} / 共 ${rows.length} 条充值记录`);
+  renderTopbar(`${monthLabel()} 充值记录`);
   contentEl.innerHTML = `
     <div class="band recharge-page">
       ${rechargeAnalysisMarkup(visibleRows)}
@@ -8903,7 +8901,7 @@ function renderOpeningBalances() {
   selectedOpeningBalanceIds = new Set([...selectedOpeningBalanceIds].filter((id) => visibleIds.has(Number(id))));
   const selectedVisibleCount = visibleRows.filter((row) => selectedOpeningBalanceIds.has(Number(row.id))).length;
   const allVisibleSelected = visibleRows.length > 0 && selectedVisibleCount === visibleRows.length;
-  renderTopbar("期初余额", `已显示 ${visibleRows.length} / 共 ${rows.length} 条期初余额`);
+  renderTopbar("期初余额");
   contentEl.innerHTML = `
     <div class="band opening-balance-page">
       <div class="filter-bar compact unified-filter-bar opening-balance-filter-bar">
@@ -10108,7 +10106,7 @@ function renderAudit() {
   const selectableBackupRows = (backupState.records || []).filter(backupRecordSelectable);
   const selectedCount = selectableBackupRows.filter((row) => selectedBackupRecordIds.has(Number(row.id))).length;
   const allSelected = selectableBackupRows.length > 0 && selectedCount === selectableBackupRows.length;
-  renderTopbar("数据中心", "全量 Excel 导入、导出与备份", "");
+  renderTopbar("数据中心");
   contentEl.innerHTML = `
     ${backupState.loadError ? `<div class="audit-inline-notice danger data-center-load-error"><span>数据中心加载失败：${escapeHtml(backupState.loadError)}</span><button class="btn data-center-reload" type="button">重新加载</button></div>` : ""}
     ${backupState.error ? `<div class="audit-inline-notice danger">${escapeHtml(backupState.error)}</div>` : ""}
@@ -10418,7 +10416,7 @@ function updateUserAdminNoticeRegion() {
 }
 
 function renderAppearance() {
-  renderTopbar("外观设置", "主题与配色方案");
+  renderTopbar("外观设置");
   contentEl.innerHTML = `
     <div class="band appearance-settings">
       <div class="section-head">
@@ -10850,7 +10848,7 @@ function updatePermissionParentStates() {
 function renderUserAdmin() {
   renderTopbar(
     "账号权限",
-    userAdminTab === "roles" ? "维护角色和页面可见权限" : (auth.user?.role === "academic" ? "教务仅可维护老师账号" : "维护账号、角色和绑定老师"),
+    userAdminTab !== "roles" && auth.user?.role === "academic" ? "教务仅可维护老师账号" : "",
   );
   contentEl.innerHTML = `
     <div class="user-admin-notice-region">${userAdminNoticeMarkup()}</div>
@@ -10958,7 +10956,8 @@ function renderClassGroups() {
   const opts = dynamicClassGroupFilterOptions(rows);
   const visibleRows = rows.filter((row) => classGroupMatchesFilter(row));
   const hiddenInactiveCount = rows.filter((row) => !isActiveTeacherName(row.teacher)).length;
-  renderTopbar("班级管理", `已筛选 ${visibleRows.length} / 共 ${rows.length} 个班级`);
+  renderTopbar("班级管理");
+  const editable = ClassCourseUI.editable();
   contentEl.innerHTML = `
     <div class="band class-group-page">
       <div class="filter-bar compact unified-filter-bar class-group-filter-bar">
@@ -10987,7 +10986,7 @@ function renderClassGroups() {
                 <td class="text-cell center adaptive-center">${escapeHtml(row.teacher)}</td>
                 <td class="text-cell center adaptive-center">${renderGradeBadge(row.grade)}</td>
                 <td class="text-cell center adaptive-center">${renderSubjectBadge(row.subject)}</td>
-                <td class="adaptive-center class-group-type-cell" data-id="${row.id}" data-field="course_type" ${row.course_count && ClassCourseUI.editable() ? 'role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"' : 'aria-readonly="true"'}><span class="lesson-inline-picker">${CourseDetails.types(row)}</span></td>
+                <td class="adaptive-center class-group-type-cell" data-id="${row.id}" data-field="course_type" ${row.course_count && editable ? 'role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"' : 'aria-readonly="true"'}><span class="lesson-inline-picker">${CourseDetails.types(row)}</span></td>
                 <td class="text-cell wide class-group-students-cell adaptive-left">${renderStudentSetBadges(row.students_display || row.students_key || "", { fallbackGrade: row.grade })}</td>
                 <td class="adaptive-left"><input class="cell-input wide class-group-field" data-id="${row.metadata_id || row.id}" data-field="class_name" value="${escapeHtml(row.class_name || "")}" placeholder="-"></td>
               </tr>
@@ -12694,50 +12693,56 @@ function renderCourseNoticePreviewMode(objects = []) {
   `;
 }
 
-function renderCourseNotice() {
-  ensureCourseNoticeFilterDates();
-  renderTopbar("课程通知生成", "家长群课程截图");
-  topbarEl.querySelector(".page-title")?.insertAdjacentHTML(
-    "beforeend",
-    `<span class="page-title-note">选择日期自动刷新；可修改称呼和尾句；复制截图后自动打勾；清除只清打勾记录</span>`,
-  );
-  const data = courseNoticeState.data;
-  const shouldLoad = !courseNoticeState.busy && courseNoticeState.loadedQuery !== courseNoticeQuery();
-  if (shouldLoad) setTimeout(() => loadCourseNoticeData(), 0);
+function noticeToolbar(data, teacher) {
+  const scope = teacher ? "teacher-course-notice" : "course-notice";
+  const filter = teacher ? teacherCourseNoticeFilter : courseNoticeFilter;
+  const mode = teacher ? teacherCourseNoticeLayoutMode : courseNoticeLayoutMode;
   const objects = data?.send_objects || [];
   const completedObjects = objects.filter((item) => item.completed).length;
-  contentEl.innerHTML = `
+  return `
     <div class="filter-bar notice-filter-bar notice-filter-two-row">
       <div class="notice-filter-row notice-filter-primary-row">
         <div class="filter-controls notice-primary-controls">
           <label class="filter-field">
             <span>日期范围</span>
-            ${dateRangePickerControl({ scope: "course-notice", start: courseNoticeFilter.start, end: courseNoticeFilter.end, placeholder: "选择课程通知日期范围" })}
+            ${dateRangePickerControl({ scope, start: filter.start, end: filter.end, placeholder: teacher ? "选择老师课程日期范围" : "选择课程通知日期范围" })}
           </label>
           <label class="history-toggle">
-            <input class="course-notice-only" type="checkbox" ${courseNoticeFilter.onlyTeaching ? "checked" : ""}>
+            <input class="${scope}-only" type="checkbox" ${filter.onlyTeaching ? "checked" : ""}>
             <span>只选择“已上”</span>
           </label>
-          <label class="history-toggle">
-            <input class="course-notice-hide-small-class-names" type="checkbox" ${courseNoticeFilter.hideSmallClassNames !== false ? "checked" : ""}>
+          ${teacher ? "" : `<label class="history-toggle">
+            <input class="course-notice-hide-small-class-names" type="checkbox" ${filter.hideSmallClassNames !== false ? "checked" : ""}>
             <span>小班课不显示姓名</span>
-          </label>
-          <div class="segmented notice-layout-toggle" role="group" aria-label="家长群截图模式">
-            <button class="segmented-btn course-notice-layout-toggle ${courseNoticeLayoutMode === "preview" ? "active" : ""}" type="button" data-layout="preview">详细模式</button>
-            <button class="segmented-btn course-notice-layout-toggle ${courseNoticeLayoutMode === "simple" ? "active" : ""}" type="button" data-layout="simple">简洁模式</button>
+          </label>`}
+          <div class="segmented notice-layout-toggle" role="group" aria-label="${teacher ? "老师" : "家长群"}截图模式">
+            <button class="segmented-btn ${scope}-layout-toggle ${mode === "preview" ? "active" : ""}" type="button" data-layout="preview" aria-pressed="${mode === "preview"}">详细模式</button>
+            <button class="segmented-btn ${scope}-layout-toggle ${mode === "simple" ? "active" : ""}" type="button" data-layout="simple" aria-pressed="${mode === "simple"}">简洁模式</button>
           </div>
-          <button class="btn primary course-notice-generate" type="button">生成课程通知</button>
-          <button class="btn danger course-notice-clear-completions" type="button">清除所有打勾记录</button>
+          <button class="btn primary ${scope}-generate" type="button">生成课程通知</button>
+          <button class="btn danger ${scope}-clear-completions" type="button">清除所有打勾记录</button>
         </div>
         <div class="filter-summary">
           <span>已完成对象 <b>${completedObjects}/${objects.length}</b></span>
         </div>
       </div>
       <label class="filter-field notice-tail-field notice-tail-row">
-        <span>全局后半句</span>
-        <input class="control course-notice-tail" value="${escapeHtml(data?.global_tail || "这是我们本周的上课安排哦[玫瑰]")}">
+        <span>统一尾句</span>
+        <input class="control ${scope}-tail" value="${escapeHtml(data?.global_tail || "这是我们本周的上课安排哦[玫瑰]")}">
       </label>
     </div>
+  `;
+}
+
+function renderCourseNotice() {
+  ensureCourseNoticeFilterDates();
+  renderTopbar("家长群课程截图");
+  const data = courseNoticeState.data;
+  const objects = data?.send_objects || [];
+  const shouldLoad = !courseNoticeState.busy && courseNoticeState.loadedQuery !== courseNoticeQuery();
+  if (shouldLoad) setTimeout(() => loadCourseNoticeData(), 0);
+  contentEl.innerHTML = `
+    ${noticeToolbar(data, false)}
     ${courseNoticeState.error ? `<div class="empty">${escapeHtml(courseNoticeState.error)}</div>` : ""}
     ${courseNoticeState.busy ? `<div class="empty">正在生成课程通知...</div>` : ""}
     ${!courseNoticeState.busy && data && courseNoticeLayoutMode === "simple" ? renderCourseNoticeSimpleMode(objects) : ""}
@@ -12844,44 +12849,12 @@ function updateTeacherCourseNoticeModeOnly() {
 
 function renderTeacherCourseNotice() {
   ensureTeacherCourseNoticeFilterDates();
-  renderTopbar("老师课程截图生成", "按老师生成课程安排截图");
-  topbarEl.querySelector(".page-title")?.insertAdjacentHTML(
-    "beforeend",
-    `<span class="page-title-note">选择日期自动刷新；可修改称呼和尾句；复制截图后自动打勾；清除只清老师版打勾记录</span>`,
-  );
+  renderTopbar("老师课程截图");
   const data = teacherCourseNoticeState.data;
   const shouldLoad = !teacherCourseNoticeState.busy && teacherCourseNoticeState.loadedQuery !== teacherCourseNoticeQuery();
   if (shouldLoad) setTimeout(() => loadTeacherCourseNoticeData(), 0);
-  const objects = data?.send_objects || [];
-  const completedObjects = objects.filter((item) => item.completed).length;
   contentEl.innerHTML = `
-    <div class="filter-bar notice-filter-bar notice-filter-two-row">
-      <div class="notice-filter-row notice-filter-primary-row">
-        <div class="filter-controls notice-primary-controls">
-          <label class="filter-field">
-            <span>日期范围</span>
-            ${dateRangePickerControl({ scope: "teacher-course-notice", start: teacherCourseNoticeFilter.start, end: teacherCourseNoticeFilter.end, placeholder: "选择老师课程日期范围" })}
-          </label>
-          <label class="history-toggle">
-            <input class="teacher-course-notice-only" type="checkbox" ${teacherCourseNoticeFilter.onlyTeaching ? "checked" : ""}>
-            <span>只选择“已上”</span>
-          </label>
-          <div class="segmented notice-layout-toggle" role="group" aria-label="老师截图模式">
-            <button class="segmented-btn teacher-course-notice-layout-toggle ${teacherCourseNoticeLayoutMode === "preview" ? "active" : ""}" type="button" data-layout="preview" aria-pressed="${teacherCourseNoticeLayoutMode === "preview"}">详细模式</button>
-            <button class="segmented-btn teacher-course-notice-layout-toggle ${teacherCourseNoticeLayoutMode === "simple" ? "active" : ""}" type="button" data-layout="simple" aria-pressed="${teacherCourseNoticeLayoutMode === "simple"}">简洁模式</button>
-          </div>
-          <button class="btn primary teacher-course-notice-generate" type="button">生成课程通知</button>
-          <button class="btn danger teacher-course-notice-clear-completions" type="button">清除所有打勾记录</button>
-        </div>
-        <div class="filter-summary">
-          <span>已完成对象 <b>${completedObjects}/${objects.length}</b></span>
-        </div>
-      </div>
-      <label class="filter-field notice-tail-field notice-tail-row">
-        <span>全局后半句</span>
-        <input class="control teacher-course-notice-tail" value="${escapeHtml(data?.global_tail || "这是我们本周的上课安排哦[玫瑰]")}">
-      </label>
-    </div>
+    ${noticeToolbar(data, true)}
     <div class="teacher-course-notice-content">${teacherCourseNoticeContentMarkup()}</div>
   `;
 }
@@ -16971,29 +16944,28 @@ function wireEvents() {
 
   ClassCourseUI.bind();
 
-  document.querySelectorAll(".class-group-field").forEach((input) => {
-    input.addEventListener("change", async () => {
-      const id = Number(input.dataset.id);
-      if (!id) return;
-      input.disabled = true;
-      try {
-        const result = await request(`/api/class-groups/${id}`, {
-          method: "PATCH",
-          body: { [input.dataset.field]: input.value },
-        });
-        state.class_groups = (state.class_groups || []).map((row) => Number(row.metadata_id || row.id) === id ? { ...row, class_name: result.row?.class_name ?? row.class_name } : row);
-        if (input.dataset.field === "course_type") rebuildLessonCreateSelect(input, courseTypeSelectOptions(result.row.grade, result.row.course_type));
-        showToast("班级已保存");
-        scheduleAdaptiveTableColumns();
-      } catch (error) {
-        showToast(error.message || "班级名保存失败", "error");
-        const row = (state.class_groups || []).find((item) => Number(item.metadata_id || item.id) === id);
-        input.value = row?.[input.dataset.field] || "";
-      } finally {
-        input.disabled = isReadonlyUser();
-      }
-    });
-  });
+  const classTable = document.querySelector(".class-group-table");
+  if (classTable) classTable.onchange = async ({ target: input }) => {
+    if (!input.matches(".class-group-field")) return;
+    const id = Number(input.dataset.id);
+    if (!id) return;
+    input.disabled = true;
+    try {
+      const result = await request(`/api/class-groups/${id}`, {
+        method: "PATCH",
+        body: { [input.dataset.field]: input.value },
+      });
+      state.class_groups = (state.class_groups || []).map((row) => Number(row.metadata_id || row.id) === id ? { ...row, class_name: result.row?.class_name ?? row.class_name } : row);
+      showToast("班级已保存");
+      scheduleAdaptiveTableColumns();
+    } catch (error) {
+      showToast(error.message || "班级名保存失败", "error");
+      const row = (state.class_groups || []).find((item) => Number(item.metadata_id || item.id) === id);
+      input.value = row?.[input.dataset.field] || "";
+    } finally {
+      input.disabled = isReadonlyUser();
+    }
+  };
 
   document.querySelectorAll(".reset-lesson-filter").forEach((button) => {
     button.addEventListener("click", async () => {

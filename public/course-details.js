@@ -57,8 +57,9 @@ const ClassCourseUI = (() => {
   const saveType = (groupKey, ids, type, mode, expected = undefined) => request('/api/class-groups/course-type', { method: 'PATCH', body: { group_key: groupKey, lesson_ids: ids, course_type: type, mode, expected } });
   const typeCell = row => `<td class="class-course-type" data-id="${row.id}" ${editable() ? 'role="button" tabindex="0" aria-haspopup="listbox"' : ''}><span class="lesson-inline-picker">${escapeHtml(row.course_type)}</span></td>`;
   function bindTypes(element, rows, save) {
+    const byId = new Map(rows.map(row => [row.id, row]));
     element.querySelectorAll('.class-course-type').forEach(cell => {
-      const row = rows.find(row => row.id === Number(cell.dataset.id));
+      const row = byId.get(Number(cell.dataset.id));
       const open = () => { if (editable()) openInlineCustomPicker(cell, { id: row.id, field: 'course_type', choices: courseTypeSelectOptions(row.grade, row.course_type, false), onChange: async input => { try { await save(row, input.value); } catch (error) { cell.innerHTML = `<span class="lesson-inline-picker">${escapeHtml(row.course_type)}</span>`; showToast(error.message, 'error'); } } }); };
       cell.onclick = event => { if (!event.target.closest('.custom-select')) open(); };
       cell.onkeydown = event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); open(); } };
@@ -80,29 +81,44 @@ const ClassCourseUI = (() => {
     const account = auth.user?.id;
     const result = await saveType(group.group_key, ids, type, mode);
     if (!auth.user || auth.user.id !== account || view !== 'classGroups') return;
+    const previous = state.class_groups;
     state.class_groups = result.class_groups;
     state.lesson_loaded_range = null;
     markLessonDerivedDataDirty();
-    rerenderContent(renderClassGroups);
+    const updated = result.class_groups.find(row => row.group_key === group.group_key);
+    const cell = document.querySelector(`.class-group-type-cell[data-id="${group.id}"]`);
+    // A type change may reorder the table or coincide with other edits.
+    if (cell && updated && previous.length === result.class_groups.length &&
+        previous.every((row, i) => {
+          const next = result.class_groups[i];
+          return row.id === next.id && row.group_key === next.group_key && row.class_name === next.class_name &&
+            row.students_display === next.students_display && row.course_count === next.course_count &&
+            (row === group || row.course_types.join('\0') === next.course_types.join('\0'));
+        })) {
+      cell.innerHTML = `<span class="lesson-inline-picker">${CourseDetails.types(updated)}</span>`;
+      scheduleAdaptiveTableColumns();
+    } else rerenderContent(renderClassGroups);
     showToast(`已更新 ${result.updated} 节课程类型`);
   }
   function bind() {
-    document.querySelectorAll('.class-group-row').forEach(element => {
-      const group = (state.class_groups || []).find(row => String(row.id) === element.dataset.classGroupId);
-      element.onclick = event => {
-        if (event.target.closest('button,input,select,textarea,a,[role="button"],.custom-select')) return;
-        if (group?.course_count) details(group).catch(error => showToast(error.message, 'error'));
-      };
-      const cell = element.querySelector('.class-group-type-cell');
-      if (!cell || !group?.course_count || !editable()) return;
-      const open = () => openInlineCustomPicker(cell, { id: group.id, field: 'course_type', choices: (group.course_types?.length > 1 ? '<option value="" selected disabled>请选择统一类型</option>' : '') + courseTypeSelectOptions(group.grade, group.course_type, false), onChange: async input => {
+    const table = document.querySelector('.class-group-table');
+    if (!table) return;
+    table.onclick = table.onkeydown = event => {
+      if (event.target.closest('button,input,select,textarea,a,.custom-select')) return;
+      const row = event.target.closest('.class-group-row');
+      const cell = event.target.closest('.class-group-type-cell');
+      if (!row || (event.type === 'keydown' && (!cell || !['Enter', ' '].includes(event.key)))) return;
+      const group = state.class_groups.find(item => String(item.id) === row.dataset.classGroupId);
+      if (!group?.course_count) return;
+      if (!cell || !editable()) return details(group).catch(error => showToast(error.message, 'error'));
+      event.preventDefault();
+      event.stopPropagation();
+      openInlineCustomPicker(cell, { id: group.id, field: 'course_type', choices: (group.course_types?.length > 1 ? '<option value="" selected disabled>请选择统一类型</option>' : '') + courseTypeSelectOptions(group.grade, group.course_type, false), onChange: async input => {
         if (input.value === group.course_type) return;
         if (group.course_count > 1 && !confirm(`将把该班级下 ${group.course_count} 节课程的类型统一调整为‘${input.value}’，是否继续？`)) return;
         try { await change(group, group.lesson_ids, input.value, 'class'); } catch (error) { showToast(error.message, 'error'); }
       } });
-      cell.onclick = event => { event.stopPropagation(); if (!event.target.closest('.custom-select')) open(); };
-      cell.onkeydown = event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); open(); } };
-    });
+    };
   }
   return { bind, close, editable, saveType, typeCell, bindTypes };
 })();
