@@ -1,5 +1,5 @@
 // Run against an online SQLite backup, never the running database.
-// node scripts/benchmark_system.js <checkout> <snapshot> [api|backup|10000|50000]
+// node scripts/benchmark_system.js <checkout> <snapshot> [api|backup|10000|50000|100000]
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -79,7 +79,7 @@ function fixture(file, scale) {
 
 async function main() {
   const [, , checkout, snapshot, mode = 'api'] = process.argv;
-  if (!snapshot || !['api', 'backup', '10000', '50000'].includes(mode) || fs.statSync(snapshot + '-wal', { throwIfNoEntry: false })?.size) {
+  if (!snapshot || !['api', 'backup', '10000', '50000', '100000'].includes(mode) || fs.statSync(snapshot + '-wal', { throwIfNoEntry: false })?.size) {
     throw Error('Provide a closed SQLite snapshot and a supported benchmark mode');
   }
   const root = path.resolve(checkout);
@@ -132,18 +132,27 @@ async function main() {
     const range = 'start=' + month + '&end=' + month.slice(0, 8) + '28';
     const lessons = '/api/lessons-range?' + range;
     if (mode === 'backup') {
+      const copy = new DatabaseSync(file, { readOnly: true });
+      const cell = copy.prepare("SELECT date,student_id,status,version FROM tg_attendance WHERE student_id=? AND status='出勤' ORDER BY date DESC LIMIT 1").get(tg.student_id);
+      copy.close();
+      if (process.env.BENCH_PID_FILE) fs.writeFileSync(process.env.BENCH_PID_FILE, String(server.pid));
       await request(lessons);
       await stats('reset');
       const started = performance.now();
       // Give the delay monitor a timer tick before starting synchronous baseline work.
       await delay(30);
       const backup = request('/api/data-center/backups', 'POST', {});
+      const writes = Promise.all([
+        delay(300).then(() => request('/api/tuoguan/attendance', 'POST', { request_id: crypto.randomUUID(), date: cell.date, rows: [{ ...cell, notes: 'benchmark' }] })),
+        delay(700).then(() => request('/api/recharges', 'POST', { student_name: student, grade: target.grade, recharge_date: month, cur_recharge: 100, cur_gift: 10 })),
+      ]);
       const jobs = Promise.allSettled(Array.from({ length: 40 }, async (_, i) => {
         await delay(50 * (i + 1));
         return request(lessons);
       }));
+      const [result, [attendance, recharge]] = await Promise.all([backup, writes]);
+      results.writes = { attendanceMs: round(attendance.ms), rechargeMs: round(recharge.ms) };
       const times = (await jobs).filter(r => r.status === 'fulfilled').map(r => r.value.ms);
-      const result = await backup;
       if (JSON.parse(result.body).record.status !== 'success') throw Error('Backup not published');
       results.backup = { ms: round(result.ms), total: round(performance.now() - started), n: times.length,
         errors: 40 - times.length, median: round(quantile(times)), p95: round(quantile(times, .95)), ...await stats('read') };

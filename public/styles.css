@@ -2049,7 +2049,7 @@ button:disabled,
   border-bottom: 1px solid var(--line);
   box-shadow: var(--shadow-sticky);
   min-height: 56px;
-  padding: 9px clamp(18px, 2.4vw, 28px);
+  padding: 6px clamp(12px, 1.6vw, 20px);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2345,7 +2345,7 @@ button:disabled,
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: clamp(20px, 2.6vw, 32px);
+  padding: clamp(10px, 1.5vw, 20px);
 }
 
 .band {
@@ -2358,12 +2358,13 @@ button:disabled,
 
 .band + .band,
 .summary-grid + .band {
-  margin-top: var(--space-5);
+  margin-top: var(--space-3);
 }
 
 .section-head {
-  min-height: 54px;
-  padding: var(--space-4) var(--space-5);
+  min-height: 46px;
+  padding: var(--space-3) var(--space-4);
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line-soft);
   background: var(--section-head);
   display: flex;
@@ -2643,46 +2644,6 @@ td.grade-cell {
   gap: var(--space-3);
   width: 100%;
   text-align: left;
-}
-
-.balance-mini-card {
-  flex: 1 1 calc(50% - var(--space-3));
-  min-width: 220px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--section-head);
-}
-
-.balance-mini-title {
-  color: var(--muted);
-  font-size: var(--text-caption);
-  font-weight: 800;
-  line-height: 1.35;
-}
-
-.balance-mini-lines {
-  display: grid;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.balance-mini-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.balance-mini-line strong {
-  color: var(--ink);
-  font-family: var(--font-number);
-  font-size: 0.9375rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
 }
 
 .balance-query-panel {
@@ -3407,7 +3368,7 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
   justify-content: space-between;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
 }
 
 .filter-bar.compact label {
@@ -4121,11 +4082,7 @@ input[type="date"][data-date-kind="single"]::-webkit-calendar-picker-indicator {
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: 0 20px 56px rgba(17, 27, 37, 0.2);
-  padding: var(--space-5);
-}
-
-.pricing-audit-modal .modal-panel {
-  width: min(860px, 100%);
+  padding: var(--space-4);
 }
 
 .recharge-modal .recharge-modal-panel {
@@ -6335,17 +6292,8 @@ select.control {
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(170px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-5);
-}
-
-.schedule-conflict-panel {
-  margin-bottom: var(--space-5);
-  border-left: 4px solid var(--line);
-}
-
-.schedule-conflict-panel.has-conflict {
-  border-left-color: var(--danger);
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .conflict-counts {
@@ -7176,106 +7124,6 @@ body.lesson-conflict-modal-open { overflow: hidden; }
   padding-bottom: var(--space-4);
 }
 
-.trend-svg {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 4px var(--space-4) var(--space-3);
-}
-
-.trend-svg text {
-  font-size: 11px;
-}
-
-.trend-svg .trend-tick {
-  font-size: 11px;
-  fill: var(--muted);
-  opacity: 0.82;
-}
-
-.trend-svg .trend-month {
-  font-size: 12px;
-  fill: var(--muted);
-  font-weight: 700;
-}
-
-.trend-svg .trend-label {
-  font-size: 11px;
-  fill: var(--ink-strong);
-  font-weight: 800;
-}
-
-.trend-svg .trend-axis {
-  stroke: var(--line);
-  stroke-width: 1;
-  opacity: 0.82;
-}
-
-.trend-svg .trend-grid {
-  stroke: var(--line-soft);
-  stroke-width: 1;
-  stroke-dasharray: 3 7;
-  opacity: 0.9;
-}
-
-.trend-profit-area {
-  fill: url(#trendArea);
-}
-
-.trend-profit-line,
-.trend-rate-line {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.trend-profit-line {
-  stroke: var(--brand);
-  stroke-width: 2.8;
-  filter: drop-shadow(0 4px 8px rgba(15, 118, 110, 0.12));
-}
-
-.trend-rate-line {
-  stroke: var(--accent);
-  stroke-width: 2.3;
-  opacity: 0.92;
-}
-
-.trend-profit-point {
-  fill: var(--brand);
-  stroke: var(--panel-raised);
-  stroke-width: 2.4;
-}
-
-.trend-rate-point {
-  fill: var(--panel-raised);
-  stroke: var(--accent);
-  stroke-width: 2.2;
-}
-
-.trend-legend-profit {
-  fill: rgba(15, 118, 110, 0.12);
-  stroke: var(--brand);
-  stroke-width: 2;
-}
-
-.trend-legend-rate {
-  fill: rgba(23, 92, 211, 0.08);
-  stroke: var(--accent);
-  stroke-width: 2;
-}
-
-.trend-svg .trend-legend text {
-  font-size: 12px;
-  fill: var(--muted);
-  font-weight: 750;
-}
-
-.trend-empty {
-  padding: var(--space-6);
-  text-align: center;
-  color: var(--muted);
-}
-
 .finance-two {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.65fr);
@@ -8057,9 +7905,11 @@ table th,
   text-align: left;
 }
 
-.class-group-table .cell-input {
-  min-width: 180px;
-}
+/* Widths come from text and badges. Lay out the rows only once, after measuring the header. */
+.class-group-table:not([data-adaptive-widths]) > tbody { display: none; }
+.class-group-table .cell-input { min-width: 0; }
+.class-name-cell[tabindex] { cursor: text; }
+.class-name-cell:empty::before { content: "-"; color: var(--muted); }
 
 .lesson-table-scroll {
   overflow-x: auto;
@@ -8539,9 +8389,9 @@ table th,
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-  padding: var(--space-4);
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
   background: var(--topbar-bg);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -10777,12 +10627,19 @@ table th,
 .notice-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-  gap: var(--space-4);
-  padding: var(--space-4);
+  gap: var(--space-3);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow-panel);
+}
+
+@media screen {
+  .notice-list > .notice-item {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 320px;
+  }
 }
 
 .notice-item.completed {
@@ -11485,41 +11342,10 @@ table th,
   display: none;
 }
 
-.user-access-panel {
-  width: min(1040px, calc(100vw - 32px));
-  max-height: min(860px, 92vh);
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-}
-
-.user-access-grid {
-  display: grid;
-  gap: var(--space-4);
-  overflow: auto;
-  padding-right: var(--space-1);
-}
-
-.user-access-section {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  background: var(--section-head);
-}
-
 .section-title.compact {
   font-size: var(--text-ui);
 }
 
-.user-access-fields {
-  display: grid;
-  grid-template-columns: minmax(180px, 0.6fr) minmax(260px, 1fr);
-  gap: var(--space-3);
-}
-
-.user-access-fields label,
 .account-preset-field-wrap {
   display: grid;
   gap: var(--space-1);
@@ -11528,20 +11354,9 @@ table th,
   font-weight: 700;
 }
 
-.user-access-fields .multi-select,
-.user-access-fields .multi-select-toggle,
 .account-preset-field-wrap .multi-select,
 .account-preset-field-wrap .multi-select-toggle {
   width: 100%;
-}
-
-.user-access-override-toggle {
-  justify-content: flex-start;
-}
-
-.user-access-permission-tree {
-  max-height: 300px;
-  background: var(--panel);
 }
 
 .account-preset-grid {
@@ -11635,7 +11450,6 @@ table th,
   .dashboard-pie-wrap,
   .dashboard-config-columns,
   .role-edit-fields,
-  .user-access-fields,
   .role-preset-grid,
   .account-preset-grid,
   .account-preset-fields {
@@ -13923,6 +13737,9 @@ table.adaptive-table :is(th, td).adaptive-wrap {
 .student-summary-scroll .student-summary-table thead th { position: sticky; top: 0; z-index: 3; background: var(--table-head); }
 @media (max-width: 640px) {
   #app:not(.login-mode):not(.sidebar-collapsed) { grid-template-columns: minmax(0, 1fr); }
+  #app:not(.login-mode) { grid-template-rows: auto minmax(0, 1fr); }
+  #app .sidebar { max-height: max(150px, 26dvh); overflow: auto; padding-block: 5px; }
+  #app .brand { padding-block: 4px; margin-bottom: 4px; }
   #app:not(.sidebar-collapsed) .sidebar { width: auto; }
   .student-query-controls .filter-bar > * { max-width: 100%; min-width: 0; }
   .student-query-controls .student-query-student { flex-wrap: wrap; }

@@ -57,7 +57,7 @@ const publicDir = path.join(rootDir, "public");
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(rootDir, "data"));
 const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "liming-local.sqlite"));
 const port = Number(process.env.PORT || 5177);
-const APP_VERSION = process.env.APP_VERSION || "20261212-system-performance";
+const APP_VERSION = process.env.APP_VERSION || "20261215-compact";
 function gitInfo(...args) {
   try { return execFileSync('git', args, { cwd: rootDir, encoding:'utf8', windowsHide:true, timeout:2000, stdio:['ignore','pipe','ignore'] }).trim(); }
   catch { return ''; }
@@ -1836,17 +1836,9 @@ function rolePermissionMap() {
   return Object.fromEntries(roleRows().map((role) => [role.code, rolePermissionKeys(role.code)]));
 }
 
-function roleHasPermission(role, permissionKey) {
-  return rolePermissionKeys(role).includes(permissionKey);
-}
-
 function roleHasAnyPermission(role, keys = []) {
   const granted = new Set(rolePermissionKeys(role));
   return keys.some((key) => granted.has(key));
-}
-
-function roleCanAreaByPermissions(role, area) {
-  return roleHasAnyPermission(role, AREA_PERMISSION_KEYS[area] || []);
 }
 
 function userHasAnyPermission(user, keys = []) {
@@ -1871,10 +1863,6 @@ function manageableRoles(actor) {
   if (isSuperRole(actor?.role)) return rows;
   if (canonicalRole(actor?.role) === "academic") return rows.filter((role) => role.code === "teacher");
   return [];
-}
-
-function roleCodeValid(code) {
-  return /^[a-z][a-z0-9_-]{1,31}$/.test(text(code));
 }
 
 function roleUsageCount(code) {
@@ -4053,12 +4041,7 @@ function buildStudentSummary(details, monthKey, includeInactive = false, carryOv
       { type: "recharge", date: studentAccountEventDate(b, monthKey), row: b, index: 0 },
     ));
   }
-  const detailsByStudent = new Map();
-  for (const detail of details) {
-    if (!detail.effective) continue;
-    if (!detailsByStudent.has(detail.student_name)) detailsByStudent.set(detail.student_name, []);
-    detailsByStudent.get(detail.student_name).push(detail);
-  }
+  const detailsByStudent = Map.groupBy(details.filter(row => row.effective), row => row.student_name);
   return rows.map((row) => {
     const studentRecharges = rechargesByStudent.get(row.student_name) || [];
     const recharge = studentRecharges[0] || {};
@@ -4597,10 +4580,6 @@ function sourceWorkbookRechargeCount(monthKey) {
   )?.count);
 }
 
-function monthUsesSourceWorkbookOpening(monthKey) {
-  return sourceWorkbookRechargeCount(monthKey) > 0;
-}
-
 function shouldRefreshCarryOver(row, force = false) {
   if (!row) return true;
   if (force) return true;
@@ -4637,6 +4616,11 @@ function ensureCarryOver(monthKey) {
   }
 
   const candidates = carryOverCandidates(fromMonth);
+  // Preserve the old LIMIT 1 priority for each student, including legacy duplicate rows.
+  const existingRows = Map.groupBy(all(`
+    SELECT * FROM recharge_records WHERE month_key = ?
+    ORDER BY CASE WHEN source = 'carry_over' THEN 0 ELSE 1 END, id
+  `, [monthKey]), row => row.student_name);
   const updateRecharge = db.prepare(`
     UPDATE recharge_records
     SET grade = ?,
@@ -4654,10 +4638,7 @@ function ensureCarryOver(monthKey) {
   for (const row of candidates) {
     const actual = num(row.actual_balance);
     const gift = num(row.gift_balance);
-    const existing = get(
-      "SELECT * FROM recharge_records WHERE student_name = ? AND month_key = ? ORDER BY CASE WHEN source = 'carry_over' THEN 0 ELSE 1 END, id LIMIT 1",
-      [row.student_name, monthKey],
-    );
+    const existing = existingRows.get(row.student_name)?.[0];
     if (existing) {
       if (!isRealRechargeRecord(existing)) {
         db.prepare("DELETE FROM recharge_records WHERE id = ?").run(existing.id);
@@ -7056,11 +7037,15 @@ function syncClassGroupsFromSources() {
         ELSE class_groups.students_display
       END
   `);
-  const seen = new Set();
+  const identityKey = row => JSON.stringify([row.teacher, row.grade, row.subject, row.students_key]);
+  const seen = new Set(all(`
+    SELECT teacher,grade,subject,students_key FROM class_groups
+    WHERE trim(course_type) <> '' AND trim(students_display) <> ''
+  `).map(identityKey));
   const feed = (row) => {
     const identity = classGroupIdentity(row);
     if (!identity.teacher || !identity.grade || !identity.subject || !identity.students_key) return;
-    const key = classGroupLookupKey(identity);
+    const key = identityKey(identity);
     if (seen.has(key)) return;
     seen.add(key);
     upsert.run(identity.teacher, identity.grade, identity.subject, identity.students_key, identity.students_display, text(row.course_type) || defaultCourseType(identity.grade, identity.students_key));
@@ -7116,7 +7101,8 @@ function classGroupRows(user = null) {
     SalaryWorkflow.addClassLesson(group, lesson);
   }
   // Name metadata stays persisted, but the management view contains actual course groups only.
-  return [...groups.values()].sort(SalaryWorkflow.compareClasses);
+  const keys = new Map();
+  return [...groups.values()].sort((a,b) => SalaryWorkflow.compareClasses(a,b,keys));
 }
 
 function classGroupLookupMap() {
@@ -7890,10 +7876,13 @@ function courseNoticeData(start, end, onlyTeaching = false) {
     .map((row) => courseNoticeLesson(row, classMap));
   const dailyClassMap = new Map();
   const mergedClassMap = new Map();
-  const personalStudents = new Set();
+  const personalStudents = new Map();
   for (const lesson of lessons) {
     const students = splitStudents(lesson.student_names);
-    for (const student of students) personalStudents.add(student);
+    for (const student of new Set(students)) {
+      if (!personalStudents.has(student)) personalStudents.set(student, []);
+      personalStudents.get(student).push(lesson);
+    }
     if (students.length >= 2) {
       const key = `CLASS|${lesson.class_key}`;
       if (!dailyClassMap.has(key)) {
@@ -7912,7 +7901,7 @@ function courseNoticeData(start, end, onlyTeaching = false) {
       const mergedKey = [
         "CLASS_MERGED",
         text(lesson.grade),
-        normalizedStudents(lesson.student_names),
+        lesson.student_names,
       ].join("|");
       if (!mergedClassMap.has(mergedKey)) {
         mergedClassMap.set(mergedKey, {
@@ -7935,8 +7924,7 @@ function courseNoticeData(start, end, onlyTeaching = false) {
   }
 
   const objects = [];
-  for (const student of [...personalStudents].sort((a, b) => a.localeCompare(b, "zh-Hans-CN"))) {
-    const studentLessons = lessons.filter((lesson) => splitStudents(lesson.student_names).includes(student));
+  for (const [student, studentLessons] of [...personalStudents].sort(([a], [b]) => a.localeCompare(b, "zh-Hans-CN"))) {
     const teachers = uniqueNames(studentLessons.map((lesson) => lesson.teacher_name));
     const grades = uniqueNames(studentLessons.map((lesson) => lesson.grade));
     const subjects = uniqueNames(studentLessons.map((lesson) => lesson.subject));
@@ -8207,11 +8195,6 @@ function csvEscape(value) {
 function sendCsv(res, rows, filename) {
   const csv = "\ufeff" + rows.map((row) => row.map(csvEscape).join(",")).join("\r\n");
   sendBuffer(res, Buffer.from(csv, "utf8"), "text/csv; charset=utf-8", filename);
-}
-
-function sendText(res, content, filename) {
-  const body = "\ufeff" + String(content || "");
-  sendBuffer(res, Buffer.from(body, "utf8"), "text/plain; charset=utf-8", filename);
 }
 
 function sendError(res, status, message) {
@@ -8504,12 +8487,6 @@ function writeOperationLog(operator, {
     console.warn(`操作日志写入失败: ${error.message}`);
     return false;
   }
-}
-
-function weekdayOperationLabel(value) {
-  const names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-  const index = Number(value);
-  return Number.isInteger(index) && names[index] ? names[index] : `周${text(value)}`;
 }
 
 function backupOperationText(row = {}) {
@@ -9381,12 +9358,6 @@ function setSessionCookie(res, sid) {
 function clearSessionCookie(res) {
   const secure = secureCookies ? "; Secure" : "";
   res.setHeader("set-cookie", `liming_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
-}
-
-function loginUser(username, password) {
-  const row = get("SELECT * FROM users WHERE username = ? AND status = 'active'", [text(username)]);
-  if (!row || !verifyPassword(password, row.password_hash)) return null;
-  return row;
 }
 
 function actorCanManageUser(actor, targetRole = "") {

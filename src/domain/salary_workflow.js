@@ -121,13 +121,20 @@ function courseTypes(values) {
   return [...new Set(values.map(value => text(value && typeof value === 'object' ? value.course_type : value)).filter(Boolean))].sort((a, b) => (TYPES.includes(a) ? TYPES.indexOf(a) : TYPES.length) - (TYPES.includes(b) ? TYPES.indexOf(b) : TYPES.length) || a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
 }
 const classCollator = new Intl.Collator('zh-Hans-CN', { numeric: true });
-function compareClasses(a, b) {
+function classSortKey(row, keys) {
+  if (keys?.has(row)) return keys.get(row);
+  const types = courseTypes(row.course_types || [row.course_type]).map(type => `${TYPES.includes(type) ? TYPES.indexOf(type) : TYPES.length}:${type}`).join('|');
+  const key = { types, students: normalizeStoredStudentSet(row.students_key || row.student_names) };
+  keys?.set(row, key);
+  return key;
+}
+function compareClasses(a, b, keys) {
   const rank = grade => GRADES.includes(grade) ? GRADES.indexOf(grade) : GRADES.length;
-  const typeKeys = row => courseTypes(row.course_types || [row.course_type]).map(type => `${TYPES.includes(type) ? TYPES.indexOf(type) : TYPES.length}:${type}`).join('|');
+  const left = classSortKey(a, keys), right = classSortKey(b, keys);
   return rank(a.grade) - rank(b.grade) || classCollator.compare(a.grade || '', b.grade || '')
-    || classCollator.compare(a.subject || '', b.subject || '') || classCollator.compare(typeKeys(a), typeKeys(b))
+    || classCollator.compare(a.subject || '', b.subject || '') || classCollator.compare(left.types, right.types)
     || classCollator.compare(a.teacher || a.teacher_name || '', b.teacher || b.teacher_name || '')
-    || classCollator.compare(normalizeStoredStudentSet(a.students_key || a.student_names), normalizeStoredStudentSet(b.students_key || b.student_names))
+    || classCollator.compare(left.students, right.students)
     || classCollator.compare(String(a.id || ''), String(b.id || ''));
 }
 function addClassLesson(group, lesson) {

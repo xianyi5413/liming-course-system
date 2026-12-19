@@ -112,6 +112,13 @@ async function run() {
       before ||= await metrics();
       const result = await c.evaluate('new Promise((resolve,reject)=>setTimeout(()=>sample(' + JSON.stringify(name) + ', async()=>{' + action + '}).then(resolve,reject),0))');
       const after = await metrics();
+      if (name === 'classGroups') {
+        assert.ok(await c.evaluate('document.querySelector(".class-group-row")?.getBoundingClientRect().height > 0'));
+      }
+      if (output && process.env.UI_BENCH_SCREENSHOTS === '1' && ['classGroups','courseNotice','summary','lessons'].includes(name)) {
+        const shot = await c.send('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(output + '.' + name + '.png', Buffer.from(shot.data, 'base64'));
+      }
       for (const key of ['ScriptDuration', 'LayoutDuration', 'LayoutCount', 'TaskDuration']) result[key] = after[key] - before[key];
       samples.push(result);
       console.log(name, Math.round(result.ms), result.requests, result.nodes, result.rows, result.LayoutCount);
